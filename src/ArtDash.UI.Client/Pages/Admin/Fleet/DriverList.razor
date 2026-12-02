@@ -1,8 +1,9 @@
-@page "/admin/motoristas"
+﻿@page "/admin/motoristas"
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject FleetApi Fleet
 @inject StoreState Store
 @inject AuthSession Session
+@inject IDialogService Dialogs
 @inject UiActions Ui
 
 @* Drivers are users with the Driver role: created and edited in Users (admins), listed here for everyone on staff. *@
@@ -51,6 +52,21 @@
                                     }
                                 }
                             </span>
+                            <span class="ad-small">
+                                <MudIcon Icon="@(driver.VehicleType is { } type ? StatusStyles.Icon(type) : Icons.Material.Rounded.NoCrash)" Size="Size.Small" Class="ad-inline-icon" />
+                                @if (driver.VehicleId is not null)
+                                {
+                                    <span>@FleetText.Vehicle(L, driver.VehicleType, driver.VehicleName, null, driver.VehiclePlate)</span>
+                                }
+                                else
+                                {
+                                    <span class="ad-muted">@L["Drivers.NoVehicle"]</span>
+                                }
+                                @if (driver.IsActive)
+                                {
+                                    <button type="button" class="ad-link ad-link--button" @onclick="@(() => MoveAsync(driver))">@L["Drivers.Move"]</button>
+                                }
+                            </span>
                         </span>
                         <span class="ad-row__side">
                             @if (driver.IsOnDelivery)
@@ -75,6 +91,16 @@
 </div>
 
 @code {
+    private async Task MoveAsync(DriverDto driver)
+    {
+        var parameters = new DialogParameters<MoveDriverDialog> { { x => x.Driver, driver } };
+        var dialog = await Dialogs.ShowAsync<MoveDriverDialog>(L["MoveDriver.TitleDriver", driver.Name], parameters, DialogServiceExtensions.Form());
+        if (await dialog.Result is { Canceled: false })
+        {
+            _drivers = await Ui.LoadAsync(() => Fleet.GetDriversAsync()) ?? _drivers;
+        }
+    }
+
     private enum Expiry
     {
         Ok,

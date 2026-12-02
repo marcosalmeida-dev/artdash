@@ -1,4 +1,4 @@
-namespace ArtDash.Domain.Tenants;
+﻿namespace ArtDash.Domain.Tenants;
 
 /// <summary>Brand identity (owned by <see cref="Tenant"/>).</summary>
 public sealed class TenantBranding
@@ -33,9 +33,25 @@ public sealed class TenantStoreSettings
     public decimal? FreeDeliveryThreshold { get; set; }
     public decimal? MinimumOrderAmount { get; set; }
 
+    // Delivery calendar and the customer's cancellation deadline (see DeliverySchedule).
+    public DeliveryWeekdays DeliveryDays { get; set; } = DeliveryWeekdays.MondayToSaturday;
+    public int DeliveryLeadDays { get; set; } = 1;
+    public bool CustomerCanCancel { get; set; } = true;
+    public int CancelDaysBefore { get; set; } = 1;
+    public TimeOnly CancelUntil { get; set; } = new(23, 59);
+
     /// <summary>The flat delivery fee for an order subtotal, honouring the free-delivery threshold.</summary>
     public decimal DeliveryFeeFor(decimal subtotal) =>
         FreeDeliveryThreshold is > 0 && subtotal >= FreeDeliveryThreshold.Value ? 0m : Math.Max(0m, DeliveryFee);
+
+    public DeliverySchedule Schedule() => new()
+    {
+        Days = DeliveryDays,
+        LeadDays = DeliveryLeadDays,
+        CustomerCanCancel = CustomerCanCancel,
+        CancelDaysBefore = CancelDaysBefore,
+        CancelUntil = CancelUntil
+    };
 }
 
 /// <summary>
@@ -71,4 +87,45 @@ public sealed class TenantPaymentSettings
         PaymentMethod.DebitCard => OnlineDebitCardEnabled,
         _ => false
     };
+}
+
+/// <summary>
+/// Vehicle tracker integration (BMS Rastreamento) (owned by <see cref="Tenant"/>). The password is
+/// stored already protected, like the payment secrets.
+/// </summary>
+public sealed class TenantTrackerSettings
+{
+    public const int DefaultPollingSeconds = 30;
+    public const int DefaultOfflineAfterMinutes = 30;
+
+    public bool Enabled { get; set; }
+    public string? Username { get; set; }
+    public string? PasswordProtected { get; set; }
+    public string? AppId { get; set; }
+
+    /// <summary>Seconds between two reads of the tracker's online queue.</summary>
+    public int PollingIntervalSeconds { get; set; } = DefaultPollingSeconds;
+
+    /// <summary>Tracker positions also update the delivery runs in progress of the linked vehicles.</summary>
+    public bool FeedDeliveries { get; set; } = true;
+
+    public int OfflineAfterMinutes { get; set; } = DefaultOfflineAfterMinutes;
+
+    public bool IsConfigured =>
+        Enabled &&
+        !string.IsNullOrWhiteSpace(Username) &&
+        !string.IsNullOrWhiteSpace(PasswordProtected);
+}
+
+/// <summary>How orders are spread over the vehicles' routes (owned by <see cref="Tenant"/>).</summary>
+public sealed class TenantRoutingSettings
+{
+    /// <summary>New orders go to the vehicle with the nearest route as soon as they are placed.</summary>
+    public bool AutoAssignOrders { get; set; } = true;
+
+    /// <summary>
+    /// Routes whose distance to the order differs by up to this many km count as a tie, and the tie goes to
+    /// the vehicle with fewer orders. Zero: only exactly equal distances tie.
+    /// </summary>
+    public double TieToleranceKm { get; set; } = Deliveries.RouteAllocator.DefaultTieToleranceKm;
 }

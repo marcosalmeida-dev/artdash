@@ -1,4 +1,4 @@
-using ArtDash.Shared.Contracts.Users;
+﻿using ArtDash.Shared.Contracts.Users;
 
 namespace ArtDash.Application.Features.Users;
 

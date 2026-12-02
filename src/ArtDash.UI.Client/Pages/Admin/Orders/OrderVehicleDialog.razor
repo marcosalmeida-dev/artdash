@@ -1,0 +1,130 @@
+﻿@inject RoutingApi Routing
+@inject UiActions Ui
+
+@*
+    Which vehicle's route an order goes on. Every vehicle is listed with how near its route is (inside the area,
+    listed district/CEP, or the distance) and how many orders it already has; the automatic rule's choice is
+    marked. A manual choice sticks until "Voltar ao automático".
+*@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        @if (_options is null)
+        {
+            <LoadingScreen />
+        }
+        else
+        {
+            @if (_options.InRun)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@L["OrderVehicle.InRun"]</MudAlert>
+            }
+            else
+            {
+                <p class="ad-muted ad-small mb-2">@L["OrderVehicle.Hint"]</p>
+            }
+
+            <div class="ad-rows ad-rows--compact" role="radiogroup" aria-label="@L["Deliveries.Vehicle"]">
+                @foreach (var option in _options.Options)
+                {
+                    <div class="@RowClass(option)" role="radio" aria-checked="@(option.VehicleId == _selected ? "true" : "false")"
+                         aria-disabled="@(Disabled(option) ? "true" : "false")" tabindex="0" @onclick="@(() => Pick(option))">
+                        <span class="ad-route-dot" style="@DotStyle(option)"></span>
+                        <span class="ad-row__main">
+                            <strong>@FleetText.Vehicle(L, option.Type, option.Name, option.Model, option.Plate)</strong>
+                            <span class="ad-muted ad-small">
+                                @FleetText.Match(L, option.Match, option.DistanceKm) · @L["Vehicles.OpenOrders", option.OpenOrders]
+                                @if (option.DriverName is { } driver)
+                                {
+                                    <span> · @driver</span>
+                                }
+                            </span>
+                        </span>
+                        <span class="ad-chips">
+                            @if (option.IsBest)
+                            {
+                                <StatusChip Text="@L["OrderVehicle.Best"]" Color="Color.Success" Icon="@Icons.Material.Rounded.AutoAwesome" />
+                            }
+                            @if (option.VehicleId == _options.CurrentVehicleId)
+                            {
+                                <StatusChip Text="@L["OrderVehicle.Current"]" Color="Color.Primary" />
+                            }
+                            @if (option.IsReserve)
+                            {
+                                <StatusChip Text="@L["Vehicles.Reserve"]" Color="Color.Secondary" />
+                            }
+                            @if (!option.IsInService)
+                            {
+                                <StatusChip Text="@L["Vehicles.OutOfService"]" Color="Color.Error" />
+                            }
+                        </span>
+                    </div>
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        @if (_options is { InRun: false })
+        {
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.AutoAwesome" Disabled="_saving" OnClick="AutomaticAsync">@L["OrderVehicle.Automatic"]</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Save"
+                       Disabled="@(_saving || _selected is null || _selected == _options.CurrentVehicleId)" OnClick="SaveAsync">@L["Common.Save"]</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter] public Guid OrderId { get; set; }
+
+    private OrderRouteOptionsDto? _options;
+    private Guid? _selected;
+    private bool _saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _options = await Ui.LoadAsync(() => Routing.GetOrderOptionsAsync(OrderId));
+        _selected = _options?.CurrentVehicleId;
+    }
+
+    private bool Disabled(RouteOptionDto option) => _options?.InRun == true || !option.IsInService;
+
+    private void Pick(RouteOptionDto option)
+    {
+        if (!Disabled(option))
+        {
+            _selected = option.VehicleId;
+        }
+    }
+
+    private string RowClass(RouteOptionDto option)
+    {
+        var classes = Disabled(option) ? "ad-row ad-row--static ad-row--muted" : "ad-row ad-row--select";
+        return option.VehicleId == _selected ? classes + " is-selected" : classes;
+    }
+
+    private static string DotStyle(RouteOptionDto option) => $"background:{FleetText.Color(option.Color, option.VehicleId)}";
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        if (await Ui.RunAsync(() => Routing.AssignOrderVehicleAsync(OrderId, _selected), L["OrderVehicle.Saved"]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+
+    private async Task AutomaticAsync()
+    {
+        _saving = true;
+        if (await Ui.RunAsync(() => Routing.AssignOrderVehicleAsync(OrderId, null, automatic: true), L["OrderVehicle.SavedAutomatic"]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

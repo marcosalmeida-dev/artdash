@@ -54,4 +54,65 @@ public static class TenantTime
     /// <summary>UTC start of the day after a local calendar date (exclusive upper bound).</summary>
     public static DateTime EndOfDayUtc(DateTime localDate, TimeZoneInfo zone) =>
         StartOfDayUtc(localDate.Date.AddDays(1), zone);
+
+    /// <summary>
+    /// A wall-clock time of the store (what the back office's date and time pickers send) as UTC. UTC values pass
+    /// through; a time skipped by a clock change moves forward to the first valid one.
+    /// </summary>
+    public static DateTime ToUtc(DateTime local, TimeZoneInfo zone)
+    {
+        if (local.Kind == DateTimeKind.Utc)
+        {
+            return local;
+        }
+
+        var wallClock = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        for (var i = 0; i < 8 && zone.IsInvalidTime(wallClock); i++)
+        {
+            wallClock = wallClock.AddMinutes(30);
+        }
+
+        return TimeZoneInfo.ConvertTimeToUtc(wallClock, zone);
+    }
+
+    /// <summary>The store's time zone and delivery calendar, read in one query.</summary>
+    public static async Task<StoreCalendar> GetCalendarAsync(IApplicationDbContext db, ICurrentTenant currentTenant, CancellationToken cancellationToken)
+    {
+        var tenantId = currentTenant.RequiredId();
+        var store = await db.Tenants.AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => new
+            {
+                t.Store.TimeZoneId,
+                t.Store.DeliveryDays,
+                t.Store.DeliveryLeadDays,
+                t.Store.CustomerCanCancel,
+                t.Store.CancelDaysBefore,
+                t.Store.CancelUntil
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return store is null
+            ? new StoreCalendar(TenantClock.Resolve(null), new DeliverySchedule())
+            : new StoreCalendar(
+                TenantClock.Resolve(store.TimeZoneId),
+                new DeliverySchedule
+                {
+                    Days = store.DeliveryDays,
+                    LeadDays = store.DeliveryLeadDays,
+                    CustomerCanCancel = store.CustomerCanCancel,
+                    CancelDaysBefore = store.CancelDaysBefore,
+                    CancelUntil = store.CancelUntil
+                });
+    }
+}
+
+/// <summary>The store's time zone with its delivery calendar: local "now" and "today" for the schedule rules.</summary>
+public sealed record StoreCalendar(TimeZoneInfo Zone, DeliverySchedule Schedule)
+{
+    public DateTime LocalNow(DateTime utcNow) => TenantClock.ToLocal(utcNow, Zone);
+
+    public DateOnly Today(DateTime utcNow) => TenantTime.Today(utcNow, Zone);
+
+    public DateTime ToUtc(DateTime local) => TenantTime.ToUtc(local, Zone);
 }

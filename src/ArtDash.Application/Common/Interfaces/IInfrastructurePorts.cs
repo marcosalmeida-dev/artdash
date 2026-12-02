@@ -1,6 +1,7 @@
-using ArtDash.Shared.Contracts.Auth;
+﻿using ArtDash.Shared.Contracts.Auth;
 using ArtDash.Shared.Contracts.Deliveries;
 using ArtDash.Shared.Contracts.Realtime;
+using ArtDash.Shared.Contracts.Tracking;
 
 namespace ArtDash.Application.Common.Interfaces;
 
@@ -47,6 +48,9 @@ public interface IRealtimeNotifier
     Task PositionUpdatedAsync(Guid tenantId, VehiclePositionDto position, IReadOnlyCollection<Guid> trackedOrderIds, CancellationToken cancellationToken = default);
 
     Task DeliveryChangedAsync(Guid tenantId, DeliveryChangedMessage message, CancellationToken cancellationToken = default);
+
+    /// <summary>New tracker positions for the live fleet page (staff only).</summary>
+    Task TrackerUpdatedAsync(Guid tenantId, TrackerUpdateMessage message, CancellationToken cancellationToken = default);
 }
 
 /// <summary>User administration on top of ASP.NET Core Identity.</summary>

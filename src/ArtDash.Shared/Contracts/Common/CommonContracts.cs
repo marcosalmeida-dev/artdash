@@ -1,4 +1,5 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
+using ArtDash.Shared.Enums;
 
 namespace ArtDash.Shared.Contracts.Common;
 
@@ -32,8 +33,15 @@ public sealed class AddressDto
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
 
+    /// <summary>How the coordinates were obtained (exact number, street, district or placed by hand).</summary>
+    public LocationAccuracy? Accuracy { get; set; }
+
     [JsonIgnore]
     public bool HasCoordinates => Latitude.HasValue && Longitude.HasValue;
+
+    /// <summary>A pin that should be checked: only the district (or the street) was found.</summary>
+    [JsonIgnore]
+    public bool IsApproximate => HasCoordinates && Accuracy is LocationAccuracy.District or LocationAccuracy.Street;
 
     [JsonIgnore]
     public bool IsEmpty => string.IsNullOrWhiteSpace(Street) && string.IsNullOrWhiteSpace(City);
@@ -67,5 +75,45 @@ public sealed class AddressDto
         return string.Join(" • ", parts);
     }
 
+    /// <summary>
+    /// The address as a map search understands it: "Rua X, 123 - Bairro, Cidade - UF, 01234-567, Brasil". No
+    /// complement ("apto 12", "fundos") and no decorative separators, which make Google Maps and Waze miss.
+    /// </summary>
+    public string ToSearchQuery()
+    {
+        var parts = new List<string>();
+        var street = string.Join(", ", new[] { Street?.Trim(), Number?.Trim() }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (!string.IsNullOrWhiteSpace(District))
+        {
+            street = string.IsNullOrWhiteSpace(street) ? District.Trim() : $"{street} - {District.Trim()}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(street))
+        {
+            parts.Add(street);
+        }
+
+        var city = string.Join(" - ", new[] { City?.Trim(), State?.Trim() }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (!string.IsNullOrWhiteSpace(city))
+        {
+            parts.Add(city);
+        }
+
+        var zip = new string((ZipCode ?? string.Empty).Where(char.IsAsciiDigit).ToArray());
+        if (zip.Length == 8)
+        {
+            parts.Add($"{zip[..5]}-{zip[5..]}");
+        }
+
+        parts.Add("Brasil");
+        return string.Join(", ", parts);
+    }
+
     public AddressDto Clone() => (AddressDto)MemberwiseClone();
 }
+
+/// <summary>A point on the map (coverage areas, trails).</summary>
+public sealed record GeoPointDto(double Latitude, double Longitude);
+
+/// <summary>Where an address was found on the map.</summary>
+public sealed record GeocodeResultDto(double Latitude, double Longitude, LocationAccuracy Accuracy, string? DisplayName);

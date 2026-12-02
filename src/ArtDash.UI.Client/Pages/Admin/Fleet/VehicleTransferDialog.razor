@@ -1,0 +1,242 @@
+﻿@inject FleetApi Fleet
+@inject UiActions Ui
+
+@*
+    Breakdown of a vehicle. Its runs (on the road or planned) go whole to a substitute — spare vehicles first,
+    then the routes nearest to the broken one — and the driver goes along when the substitute has nobody at the
+    wheel. Planned runs can instead be undone and their orders spread. The orders in its queue go one by one,
+    each suggested to the nearest other route, or all to the substitute.
+*@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        @if (_plan is null)
+        {
+            <LoadingScreen />
+        }
+        else
+        {
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="8">
+                    <MudTextField T="string" @bind-Value="_request.Reason" Label="@L["Transfer.Reason"]" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" MaxLength="300" Required="true" RequiredError="@L["Validation.Required"]" />
+                </MudItem>
+                <MudItem xs="12" sm="4" Class="d-flex align-center">
+                    <MudSwitch T="bool" @bind-Value="_request.MarkOutOfService" Color="Color.Error" Label="@L["Transfer.OutOfService"]" />
+                </MudItem>
+            </MudGrid>
+
+            @if (_plan.Runs.Count > 0)
+            {
+                <h3 class="ad-section-title mt-3">@L["Transfer.Runs"]</h3>
+                <div class="ad-rows ad-rows--compact">
+                    @foreach (var run in _plan.Runs)
+                    {
+                        <div class="ad-row ad-row--static">
+                            <span class="ad-row__main">
+                                <strong>@L["Deliveries.RunNumber", run.Number]</strong>
+                                <span class="ad-muted ad-small">@run.DriverName · @L["Transfer.PendingStops", run.PendingStops, run.TotalStops]</span>
+                            </span>
+                            <StatusChip Text="@L.Enum(run.Status)" Color="@StatusStyles.For(run.Status)" />
+                        </div>
+                    }
+                </div>
+
+                <MudSelect T="Guid?" @bind-Value="_request.SubstituteVehicleId" Label="@L["Transfer.Substitute"]" HelperText="@L["Transfer.SubstituteHint"]"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" ToStringFunc="@SubstituteText">
+                    @foreach (var option in _plan.Substitutes)
+                    {
+                        <MudSelectItem T="Guid?" Value="@option.VehicleId">
+                            <span class="ad-option">
+                                <span>@SubstituteText(option.VehicleId)</span>
+                                @if (option.VehicleId == _plan.SuggestedSubstituteId)
+                                {
+                                    <StatusChip Text="@L["Transfer.Suggested"]" Color="Color.Success" Icon="@Icons.Material.Rounded.AutoAwesome" />
+                                }
+                            </span>
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+
+                @if (HasPlannedRuns)
+                {
+                    <MudSwitch T="bool" @bind-Value="_request.RedistributePlannedRuns" Color="Color.Primary" Class="mt-1"
+                               Label="@L["Transfer.Redistribute"]" />
+                }
+            }
+
+            <div class="ad-transfer-head mt-3">
+                <h3 class="ad-section-title">@L["Transfer.Orders", VisibleOrders.Count]</h3>
+                @if (VisibleOrders.Count > 0)
+                {
+                    <span class="ad-actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.AutoAwesome" OnClick="UseSuggestions">@L["Transfer.UseSuggestions"]</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.DoubleArrow"
+                                   Disabled="@(_request.SubstituteVehicleId is null)" OnClick="AllToSubstitute">@L["Transfer.AllToSubstitute"]</MudButton>
+                    </span>
+                }
+            </div>
+
+            @if (VisibleOrders.Count == 0)
+            {
+                <p class="ad-muted ad-small">@L["Transfer.NoOrders"]</p>
+            }
+            else
+            {
+                <div class="ad-rows ad-rows--compact">
+                    @foreach (var order in VisibleOrders)
+                    {
+                        <div class="ad-row ad-row--static ad-transfer-row">
+                            <span class="ad-row__main">
+                                <strong>#@order.Number · @order.CustomerName</strong>
+                                <span class="ad-muted ad-small">
+                                    @string.Join(" · ", new[] { order.District, order.City }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                                    @if (order.DeliveryNumber is { } run)
+                                    {
+                                        <span> · @L["Deliveries.RunNumber", run]</span>
+                                    }
+                                </span>
+                                @if (order.SuggestedVehicleId is not null)
+                                {
+                                    <span class="ad-small ad-text-success">@L["Transfer.SuggestionReason", FleetText.Match(L, order.SuggestedMatch, order.SuggestedDistanceKm)]</span>
+                                }
+                            </span>
+                            <MudSelect T="Guid?" Value="@TargetOf(order.OrderId)" ValueChanged="@(v => _targets[order.OrderId] = v)"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="ad-transfer-row__select"
+                                       ToStringFunc="@TargetText" aria-label="@L["Transfer.Target"]">
+                                @foreach (var option in _plan.Substitutes)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@option.VehicleId">@TargetText(option.VehicleId)</MudSelectItem>
+                                }
+                                <MudSelectItem T="Guid?" Value="@((Guid?)null)">@L["Transfer.NoVehicle"]</MudSelectItem>
+                            </MudSelect>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (_plan.Substitutes.Count == 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@L["Transfer.NoSubstitutes"]</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="@(_request.MarkOutOfService ? Color.Error : Color.Primary)" DropShadow="false"
+                   Disabled="@(!CanSave)" OnClick="SaveAsync" StartIcon="@Icons.Material.Rounded.SwapHoriz">
+            @(_request.MarkOutOfService ? L["Transfer.ConfirmOutOfService"] : L["Transfer.Confirm"])
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter] public Guid VehicleId { get; set; }
+
+    private VehicleTransferPlanDto? _plan;
+    private readonly ReplaceVehicleRequest _request = new();
+    private readonly Dictionary<Guid, Guid?> _targets = [];
+    private bool _saving;
+
+    private bool HasPlannedRuns => _plan?.Runs.Any(r => r.Status == DeliveryStatus.Planned) == true;
+
+    /// <summary>The queue, plus the orders of the planned runs when those are undone.</summary>
+    private List<TransferOrderDto> VisibleOrders => _plan?.Orders
+        .Where(o => o.DeliveryId is null || _request.RedistributePlannedRuns)
+        .ToList() ?? [];
+
+    private bool MovesRuns => _plan?.Runs.Any(r => r.Status == DeliveryStatus.InProgress || !_request.RedistributePlannedRuns) == true;
+
+    private bool CanSave =>
+        !_saving && _plan is not null && !string.IsNullOrWhiteSpace(_request.Reason) &&
+        (!MovesRuns || _request.SubstituteVehicleId is not null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _request.Reason = L["Transfer.DefaultReason"];
+        _plan = await Ui.LoadAsync(() => Fleet.GetTransferPlanAsync(VehicleId));
+        if (_plan is null)
+        {
+            MudDialog?.Cancel();
+            return;
+        }
+
+        _request.SubstituteVehicleId = _plan.SuggestedSubstituteId;
+        UseSuggestions();
+    }
+
+    private Guid? TargetOf(Guid orderId) => _targets.GetValueOrDefault(orderId);
+
+    private void UseSuggestions()
+    {
+        foreach (var order in _plan?.Orders ?? [])
+        {
+            _targets[order.OrderId] = order.SuggestedVehicleId ?? _request.SubstituteVehicleId;
+        }
+    }
+
+    private void AllToSubstitute()
+    {
+        foreach (var order in _plan?.Orders ?? [])
+        {
+            _targets[order.OrderId] = _request.SubstituteVehicleId;
+        }
+    }
+
+    private SubstituteOptionDto? Option(Guid? id) => _plan?.Substitutes.FirstOrDefault(s => s.VehicleId == id);
+
+    /// <summary>"Reserva · Caminhão Reserva · RES-4E56 · a 1,2 km da rota · 3 pedidos".</summary>
+    private string SubstituteText(Guid? id)
+    {
+        if (Option(id) is not { } option)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        if (option.IsReserve)
+        {
+            parts.Add(L["Vehicles.Reserve"]);
+        }
+
+        parts.Add(FleetText.Vehicle(L, option.Type, option.Name, option.Model, option.Plate));
+        if (option.DriverName is { } driver)
+        {
+            parts.Add(driver);
+        }
+
+        if (option.RouteDistanceKm is { } km)
+        {
+            parts.Add(L["Transfer.RouteDistance", FleetText.Distance(km)]);
+        }
+
+        parts.Add(L["Vehicles.OpenOrders", option.OpenOrders]);
+        if (option.OnRun)
+        {
+            parts.Add(L["Transfer.OnRun"]);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private string TargetText(Guid? id) =>
+        id is null ? L["Transfer.NoVehicle"] : Option(id) is { } option ? FleetText.Vehicle(L, option.Type, option.Name, option.Model, option.Plate) : string.Empty;
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _request.OrderMoves = VisibleOrders
+            .Select(o => new OrderMoveRequest { OrderId = o.OrderId, VehicleId = TargetOf(o.OrderId) })
+            .ToList();
+
+        ReplaceVehicleResultDto? result = null;
+        if (await Ui.RunAsync(async () => result = await Fleet.ReplaceAsync(VehicleId, _request)) && result is not null)
+        {
+            Ui.Success(L["Transfer.Done", result.RunsMoved, result.RunsCancelled, result.OrdersMoved]);
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

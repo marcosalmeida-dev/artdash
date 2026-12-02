@@ -5,6 +5,7 @@
 @inject CartService Cart
 @inject BrandingState Brand
 @inject AuthSession Session
+@inject MeApi Me
 @inject NavigationManager Navigation
 @inject UiActions Ui
 
@@ -42,9 +43,13 @@
             {
                 <span class="sf-fact"><MudIcon Icon="@Icons.Material.Rounded.LocalOffer" Size="Size.Small" />@L["Store.FreeAbove", Fmt.Money(Store.Info.FreeDeliveryThreshold.Value)]</span>
             }
-            @if (Store.Info.MinimumOrderAmount is > 0)
+            @if (MinimumOrder is { } minimum && minimum > 0)
             {
-                <span class="sf-fact"><MudIcon Icon="@Icons.Material.Rounded.ShoppingBasket" Size="Size.Small" />@L["Store.MinimumOrder", Fmt.Money(Store.Info.MinimumOrderAmount.Value)]</span>
+                <span class="sf-fact"><MudIcon Icon="@Icons.Material.Rounded.ShoppingBasket" Size="Size.Small" />@L["Store.MinimumOrder", Fmt.Money(minimum)]</span>
+            }
+            @if (_loyalty is { Count: > 0 } programs)
+            {
+                <a class="sf-fact sf-fact--link" href="/meus-pontos"><MudIcon Icon="@Icons.Material.Rounded.Loyalty" Size="Size.Small" />@LoyaltyFact(programs)</a>
             }
         </div>
     </div>
@@ -200,6 +205,15 @@
     [SupplyParameterFromQuery(Name = "preview")] public string? Preview { get; set; }
 
     private StorefrontCatalogDto? _catalog;
+
+    // The minimum that applies to the signed-in customer (their own or the store's); the store's for visitors.
+    private decimal? _customerMinimum;
+    private bool _hasProfile;
+
+    private decimal? MinimumOrder => _hasProfile ? _customerMinimum : Store.Info.MinimumOrderAmount;
+
+    // The loyalty programs running today, with the signed-in customer's points (null for visitors).
+    private IReadOnlyList<MyLoyaltyProgramDto>? _loyalty;
     private string? _search;
     private Guid? _category;
 
@@ -217,6 +231,28 @@
 
         _catalog = await Ui.LoadAsync(() => StoreApi.GetCatalogAsync()) ?? new StorefrontCatalogDto([]);
         await Cart.ReconcileAsync(_catalog);
+
+        if (user.IsCustomer())
+        {
+            try
+            {
+                _customerMinimum = (await Me.GetProfileAsync()).MinimumOrderAmount;
+                _hasProfile = true;
+            }
+            catch (ApiException)
+            {
+                // Shows the store's minimum.
+            }
+
+            try
+            {
+                _loyalty = await Me.GetLoyaltyAsync();
+            }
+            catch (ApiException)
+            {
+                // No points badge: the store still works.
+            }
+        }
     }
 
     private IEnumerable<(StorefrontCategoryDto Category, List<StorefrontProductDto> Products)> VisibleCategories
@@ -246,6 +282,12 @@
     }
 
     private string BodyClass => HasContact ? "sf-body sf-body--with-footer" : "sf-body";
+
+    /// <summary>"Clube Demo: 12 pontos" for one program; "2 programas de pontos" for more.</summary>
+    private string LoyaltyFact(IReadOnlyList<MyLoyaltyProgramDto> programs) =>
+        programs.Count == 1
+            ? L["Store.LoyaltyOne", programs[0].Name, LoyaltyText.Points(L, programs[0].Points)]
+            : L["Store.LoyaltyMany", programs.Count];
 
     private bool HasContact =>
         !string.IsNullOrWhiteSpace(Store.Info.WhatsApp) || !string.IsNullOrWhiteSpace(Store.Info.Phone) ||

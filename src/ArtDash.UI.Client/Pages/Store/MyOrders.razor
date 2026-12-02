@@ -34,6 +34,10 @@
                         <span class="ad-list-card__title">@L["MyOrders.OrderNumber", order.Number]</span>
                         <span class="ad-list-card__meta">
                             @Fmt.DateAndTime(Store.ToLocal(order.PlacedAt)) · @L["MyOrders.Items", order.ItemsCount]
+                            @if (order.ScheduledDate is { } scheduled && order.Status is not (OrderStatus.Delivered or OrderStatus.Cancelled))
+                            {
+                                <span> · @L["MyOrders.DeliveryOn", Fmt.ShortDayAndDate(scheduled)]</span>
+                            }
                         </span>
                         <span class="ad-list-card__chips">
                             <StatusChip Text="@L.Enum(order.Status)" Color="@StatusStyles.For(order.Status)" />

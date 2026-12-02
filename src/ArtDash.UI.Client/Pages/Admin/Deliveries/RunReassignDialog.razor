@@ -1,0 +1,146 @@
+﻿@inject FleetApi Fleet
+@inject DeliveriesApi Deliveries
+@inject UiActions Ui
+
+@*
+    Another vehicle or another driver for one run. Vehicles are offered best first (spare vehicles, then the
+    routes nearest to this run's stops); the driver goes with the run to a vehicle that has nobody at the wheel.
+*@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        @if (ChangeDriver)
+        {
+            <MudSelect T="Guid?" @bind-Value="_driverId" Label="@L["Deliveries.Driver"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(id => _drivers.FirstOrDefault(d => d.Id == id)?.Name ?? string.Empty)">
+                @foreach (var driver in _drivers.Where(d => d.IsActive))
+                {
+                    <MudSelectItem T="Guid?" Value="@driver.Id" Disabled="@(driver.IsOnDelivery && driver.Id != Run.DriverId)">
+                        @driver.Name
+                        @if (driver.IsOnDelivery && driver.Id != Run.DriverId)
+                        {
+                            <span class="ad-muted"> (@L["Plan.OnDelivery"])</span>
+                        }
+                        else if (driver.VehiclePlate is { } plate)
+                        {
+                            <span class="ad-muted"> (@FleetText.Plate(plate))</span>
+                        }
+                    </MudSelectItem>
+                }
+            </MudSelect>
+            @if (Run.Status == DeliveryStatus.InProgress)
+            {
+                <p class="ad-muted ad-small mt-2">@L["Reassign.DriverHint"]</p>
+            }
+        }
+        else if (_plan is null)
+        {
+            <LoadingScreen />
+        }
+        else
+        {
+            <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="@L["Transfer.Substitute"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@VehicleText">
+                @foreach (var option in _plan.Substitutes)
+                {
+                    <MudSelectItem T="Guid?" Value="@option.VehicleId">
+                        <span class="ad-option">
+                            <span>@VehicleText(option.VehicleId)</span>
+                            @if (option.VehicleId == _plan.SuggestedSubstituteId)
+                            {
+                                <StatusChip Text="@L["Transfer.Suggested"]" Color="Color.Success" Icon="@Icons.Material.Rounded.AutoAwesome" />
+                            }
+                        </span>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField T="string" @bind-Value="_reason" Label="@L["Transfer.Reason"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          MaxLength="300" Class="mt-2" />
+            <p class="ad-muted ad-small mt-2">@L["Reassign.VehicleHint"]</p>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(!CanSave)" OnClick="SaveAsync"
+                   StartIcon="@Icons.Material.Rounded.SwapHoriz">@L["Common.Save"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter, EditorRequired] public DeliveryDto Run { get; set; } = null!;
+
+    /// <summary>True: pick another driver. False: pick another vehicle.</summary>
+    [Parameter] public bool ChangeDriver { get; set; }
+
+    private VehicleTransferPlanDto? _plan;
+    private IReadOnlyList<DriverDto> _drivers = [];
+    private Guid? _vehicleId;
+    private Guid? _driverId;
+    private string? _reason;
+    private bool _saving;
+
+    private bool CanSave => !_saving && (ChangeDriver
+        ? _driverId is not null && _driverId != Run.DriverId
+        : _vehicleId is not null && _vehicleId != Run.VehicleId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (ChangeDriver)
+        {
+            _drivers = await Ui.LoadAsync(() => Fleet.GetDriversAsync(onlyActive: true)) ?? [];
+            _driverId = Run.DriverId;
+            return;
+        }
+
+        _reason = L["Transfer.DefaultReason"];
+        _plan = await Ui.LoadAsync(() => Fleet.GetTransferPlanAsync(Run.VehicleId));
+        _vehicleId = _plan?.SuggestedSubstituteId;
+    }
+
+    private string VehicleText(Guid? id)
+    {
+        if (_plan?.Substitutes.FirstOrDefault(s => s.VehicleId == id) is not { } option)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string> { FleetText.Vehicle(L, option.Type, option.Name, option.Model, option.Plate) };
+        if (option.IsReserve)
+        {
+            parts.Insert(0, L["Vehicles.Reserve"]);
+        }
+
+        if (option.DriverName is { } driver)
+        {
+            parts.Add(driver);
+        }
+
+        if (option.RouteDistanceKm is { } km)
+        {
+            parts.Add(L["Transfer.RouteDistance", FleetText.Distance(km)]);
+        }
+
+        if (option.OnRun)
+        {
+            parts.Add(L["Transfer.OnRun"]);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        var saved = ChangeDriver
+            ? await Ui.RunAsync(() => Deliveries.ChangeDriverAsync(Run.Id, _driverId!.Value), L["Reassign.DriverChanged"])
+            : await Ui.RunAsync(() => Deliveries.ChangeVehicleAsync(Run.Id, _vehicleId!.Value, _reason), L["Reassign.VehicleChanged"]);
+
+        if (saved)
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

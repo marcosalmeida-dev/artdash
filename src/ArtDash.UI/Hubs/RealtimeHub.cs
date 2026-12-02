@@ -1,8 +1,9 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using ArtDash.Application.Features.Orders;
 using ArtDash.Infrastructure.MultiTenancy;
 using ArtDash.Shared.Contracts.Deliveries;
 using ArtDash.Shared.Contracts.Realtime;
+using ArtDash.Shared.Contracts.Tracking;
 using Microsoft.AspNetCore.SignalR;
 
 namespace ArtDash.UI.Hubs;
@@ -137,6 +138,9 @@ internal sealed class SignalRRealtimeNotifier(IHubContext<RealtimeHub> hub, ILog
 
     public Task DeliveryChangedAsync(Guid tenantId, DeliveryChangedMessage message, CancellationToken cancellationToken = default) =>
         SendAsync([RealtimeGroups.Staff(tenantId)], RealtimeEvents.DeliveryChanged, message, cancellationToken);
+
+    public Task TrackerUpdatedAsync(Guid tenantId, TrackerUpdateMessage message, CancellationToken cancellationToken = default) =>
+        SendAsync([RealtimeGroups.Staff(tenantId)], RealtimeEvents.TrackerUpdated, message, cancellationToken);
 
     private async Task SendAsync(List<string> groups, string method, object payload, CancellationToken cancellationToken)
     {

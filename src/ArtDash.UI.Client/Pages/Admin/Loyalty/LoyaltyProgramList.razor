@@ -1,0 +1,99 @@
+﻿@page "/admin/fidelidade"
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject LoyaltyApi Loyalty
+@inject IDialogService Dialogs
+@inject UiActions Ui
+
+@* Loyalty programs (admin only): running ones first, then scheduled, paused and finished. *@
+<div class="ad-page ad-page--narrow">
+    <PageHeader Title="@L["Loyalty.Title"]" Subtitle="@L["Loyalty.Subtitle"]" Icon="@Icons.Material.Rounded.Loyalty">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add"
+                   OnClick="@(() => EditAsync(null))">@L["Loyalty.New"]</MudButton>
+    </PageHeader>
+
+    @if (_programs is null)
+    {
+        <LoadingScreen />
+    }
+    else if (_programs.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Rounded.Loyalty" Title="@L["Loyalty.None"]" Text="@L["Loyalty.NoneHint"]">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add"
+                       OnClick="@(() => EditAsync(null))">@L["Loyalty.New"]</MudButton>
+        </EmptyState>
+    }
+    else
+    {
+        <section class="ad-card ad-card--flush">
+            <div class="ad-rows">
+                @foreach (var program in _programs)
+                {
+                    <div class="ad-row @(program.Status is LoyaltyProgramStatus.Active or LoyaltyProgramStatus.Scheduled ? null : "ad-row--muted")">
+                        <span class="ad-row__icon"><MudIcon Icon="@Icons.Material.Rounded.Loyalty" /></span>
+                        <span class="ad-row__main">
+                            <a class="ad-link" href="@DetailHref(program)"><strong>@program.Name</strong></a>
+                            <span class="ad-small">@LoyaltyText.Rule(L, program.RuleType, program.Step, program.PointsPerStep)</span>
+                            <span class="ad-chips">
+                                <StatusChip Text="@L.Enum(program.Status)" Color="@LoyaltyText.StatusColor(program.Status)"
+                                            Icon="@LoyaltyText.StatusIcon(program.Status)" />
+                                <StatusChip Text="@LoyaltyText.Window(L, program.StartsOn, program.EndsOn)" Icon="@Icons.Material.Rounded.Event" />
+                                @if (program.RuleType == LoyaltyRuleType.ProductQuantity)
+                                {
+                                    <StatusChip Text="@L["Loyalty.ProductCount", program.Products.Count]" Icon="@Icons.Material.Rounded.Inventory2" />
+                                }
+                                @if (program.RewardPoints is { } goal)
+                                {
+                                    <StatusChip Text="@RewardText(goal, program.RewardDescription)" Icon="@Icons.Material.Rounded.EmojiEvents" />
+                                }
+                            </span>
+                        </span>
+                        <span class="ad-row__side">
+                            <a class="ad-link ad-small" href="@DetailHref(program)">@L["Loyalty.SeeCustomers"]</a>
+                            <MudIconButton Icon="@Icons.Material.Rounded.Edit" Size="Size.Small" aria-label="@L["Common.Edit"]"
+                                           OnClick="@(() => EditAsync(program))" />
+                            <MudIconButton Icon="@Icons.Material.Rounded.Delete" Size="Size.Small" Color="Color.Error" aria-label="@L["Common.Delete"]"
+                                           OnClick="@(() => DeleteAsync(program))" />
+                        </span>
+                    </div>
+                }
+            </div>
+        </section>
+        <p class="ad-muted ad-small mt-3">@L["Loyalty.HowItCounts"]</p>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<LoyaltyProgramDto>? _programs;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() =>
+        _programs = await Ui.LoadAsync(() => Loyalty.GetProgramsAsync()) ?? _programs ?? [];
+
+    private static string DetailHref(LoyaltyProgramDto program) => $"/admin/fidelidade/{program.Id}";
+
+    private string RewardText(int goal, string? reward) => L["Loyalty.RewardChip", LoyaltyText.Points(L, goal), reward ?? string.Empty];
+
+    private async Task EditAsync(LoyaltyProgramDto? program)
+    {
+        var parameters = new DialogParameters<LoyaltyProgramDialog> { { x => x.Program, program } };
+        var title = program is null ? L["Loyalty.New"] : L["Loyalty.Edit"];
+        var dialog = await Dialogs.ShowAsync<LoyaltyProgramDialog>(title, parameters, DialogServiceExtensions.Form(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(LoyaltyProgramDto program)
+    {
+        var confirmed = await Dialogs.ConfirmAsync(
+            L["Loyalty.DeleteTitle"], L["Loyalty.DeleteConfirm", program.Name], L["Common.Delete"], L["Common.Cancel"],
+            Color.Error, Icons.Material.Rounded.DeleteForever);
+
+        if (confirmed && await Ui.RunAsync(() => Loyalty.DeleteProgramAsync(program.Id), L["Loyalty.Deleted"]))
+        {
+            await LoadAsync();
+        }
+    }
+}

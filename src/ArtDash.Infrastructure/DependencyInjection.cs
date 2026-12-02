@@ -1,3 +1,4 @@
+﻿using ArtDash.Infrastructure.Geocoding;
 using ArtDash.Infrastructure.Identity;
 using ArtDash.Infrastructure.MultiTenancy;
 using ArtDash.Infrastructure.Options;
@@ -6,6 +7,8 @@ using ArtDash.Infrastructure.Persistence;
 using ArtDash.Infrastructure.Persistence.Interceptors;
 using ArtDash.Infrastructure.Persistence.Seeding;
 using ArtDash.Infrastructure.Services;
+using ArtDash.Infrastructure.Tracking;
+using ArtDash.Infrastructure.Tracking.Bms;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -44,6 +47,8 @@ public static class DependencyInjection
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.Configure<AppOptions>(configuration.GetSection(AppOptions.SectionName));
         services.Configure<SeedOptions>(configuration.GetSection(SeedOptions.SectionName));
+        services.Configure<TrackerOptions>(configuration.GetSection(TrackerOptions.SectionName));
+        services.Configure<GeocodingOptions>(configuration.GetSection(GeocodingOptions.SectionName));
     }
 
     private static void AddMultiTenancy(IServiceCollection services)
@@ -161,6 +166,24 @@ public static class DependencyInjection
             client.BaseAddress = new Uri(MercadoPagoGateway.BaseAddress);
             client.Timeout = TimeSpan.FromSeconds(30);
         });
+
+        // Vehicle tracker (BMS Rastreamento): HTTP adapter and the worker that reads its online queue.
+        services.AddHttpClient<IVehicleTracker, BmsVehicleTracker>((sp, client) =>
+        {
+            var tracker = sp.GetRequiredService<IOptions<TrackerOptions>>().Value;
+            client.BaseAddress = new Uri(tracker.BmsBaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(tracker.RequestTimeoutSeconds, 10, 300));
+        });
+        services.AddHostedService<TrackerSyncWorker>();
+
+        // Map positions of addresses (Nominatim) and the worker that fills in the missing ones.
+        services.AddHttpClient<IGeocoder, NominatimGeocoder>((sp, client) =>
+        {
+            var geocoding = sp.GetRequiredService<IOptions<GeocodingOptions>>().Value;
+            client.BaseAddress = new Uri(geocoding.NominatimBaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geocoding.RequestTimeoutSeconds, 5, 60));
+        });
+        services.AddHostedService<GeocodingWorker>();
 
         services.AddScoped<IFileStorage, LocalFileStorage>();
         services.AddScoped<ISecretProtector, DataProtectionSecretProtector>();

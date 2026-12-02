@@ -59,6 +59,36 @@ public sealed class ValidationTests
     }
 
     [Theory]
+    [InlineData("110.042.490.114", "SP", true)]
+    [InlineData("110.042.490.115", "SP", false)]
+    [InlineData("251.040.852", "SC", true)]
+    [InlineData("251.040.852", "SP", false)] // another state's number
+    [InlineData("ISENTO", "SP", true)]
+    [InlineData(null, "SP", true)]
+    [InlineData("110.042.490.114", "", false)] // no state to check it against
+    public void The_state_registration_is_checked_against_the_address_state(string? ie, string state, bool valid)
+    {
+        var request = Customer();
+        request.StateRegistration = ie;
+        request.Address.State = state;
+
+        var result = new SaveCustomerRequestValidator().Validate(request);
+
+        result.Errors.Any(e => e.PropertyName == nameof(SaveCustomerRequest.StateRegistration)).ShouldBe(!valid);
+    }
+
+    [Fact]
+    public void A_negative_minimum_order_is_rejected()
+    {
+        var request = Customer();
+        request.MinimumOrderAmount = -1m;
+        new SaveCustomerRequestValidator().Validate(request).IsValid.ShouldBeFalse();
+
+        request.MinimumOrderAmount = 0m;
+        new SaveCustomerRequestValidator().Validate(request).IsValid.ShouldBeTrue();
+    }
+
+    [Theory]
     [InlineData("ABC1D23", true)]
     [InlineData("abc-1234", true)]
     [InlineData("AB12", false)]

@@ -1,4 +1,4 @@
-using ArtDash.Domain.Customers;
+﻿using ArtDash.Domain.Customers;
 
 namespace ArtDash.Domain.Orders;
 
@@ -8,8 +8,9 @@ namespace ArtDash.Domain.Orders;
 /// Pending ──► Confirmed ──► Preparing ──► ReadyForDelivery ──► OutForDelivery ──► Delivered
 ///    └──────────────┴────────────┴────────────────┴──► Cancelled
 /// </code>
-/// Prepaid orders can only leave <see cref="OrderStatus.Pending"/> once fully paid. OutForDelivery and
-/// Delivered are reached through a delivery run, never by hand.
+/// Prepaid orders can only leave <see cref="OrderStatus.Pending"/> once fully paid. OutForDelivery is reached
+/// through a delivery run; Delivered through the run's stop or recorded by staff (<see cref="RecordDelivery"/>,
+/// also for orders entered after the fact: <see cref="RecordPastDelivery"/>).
 /// </summary>
 public sealed class Order : BaseTenantEntity
 {
@@ -50,6 +51,16 @@ public sealed class Order : BaseTenantEntity
     public string? Notes { get; private set; }
 
     public DateTime PlacedAt { get; private set; }
+
+    /// <summary>
+    /// Expected delivery date (a calendar date in the tenant's time zone): the customer's cancellation deadline
+    /// counts from it. Null on orders placed before the delivery calendar existed.
+    /// </summary>
+    public DateOnly? ScheduledDate { get; private set; }
+
+    /// <summary>Entered after it had already been delivered, not through the order flow.</summary>
+    public bool IsRetroactive { get; private set; }
+
     public DateTime? ConfirmedAt { get; private set; }
     public DateTime? DeliveredAt { get; private set; }
     public DateTime? CancelledAt { get; private set; }
@@ -62,6 +73,15 @@ public sealed class Order : BaseTenantEntity
 
     /// <summary>The delivery run currently carrying (or planned to carry) this order.</summary>
     public Guid? DeliveryId { get; private set; }
+
+    /// <summary>
+    /// The vehicle whose route this order belongs to: chosen automatically by the coverage areas (nearest
+    /// route, fewest orders on a tie) or by staff, and kept in step with the run that carries it.
+    /// </summary>
+    public Guid? VehicleId { get; private set; }
+
+    /// <summary>Set by a person (or by planning a run): automatic redistribution leaves it alone.</summary>
+    public bool VehicleAssignedManually { get; private set; }
 
     /// <summary>Optimistic concurrency: webhook, polling and staff can touch the same order at once.</summary>
     public byte[] RowVersion { get; private set; } = [];
@@ -172,6 +192,17 @@ public sealed class Order : BaseTenantEntity
         RecalculateTotals();
     }
 
+    /// <summary>Sets (or moves) the expected delivery date. Not possible once the order is closed.</summary>
+    public void ScheduleFor(DateOnly date)
+    {
+        if (IsFinal)
+        {
+            throw new DomainException($"O pedido {Number} já foi encerrado.");
+        }
+
+        ScheduledDate = date;
+    }
+
     public void SetDueDate(DateOnly dueDate)
     {
         if (PaymentTiming != PaymentTiming.Invoiced)
@@ -227,8 +258,10 @@ public sealed class Order : BaseTenantEntity
                 break;
 
             case OrderStatus.OutForDelivery:
+                throw new DomainException("A saída para entrega é registrada pela rota do motorista.");
+
             case OrderStatus.Delivered:
-                throw new DomainException("Saída para entrega e entrega são registradas pela rota do motorista.");
+                throw new DomainException("Use \"Marcar como entregue\" para registrar a entrega.");
 
             case OrderStatus.Cancelled:
                 Cancel(note ?? "Cancelado pela loja", now, by);
@@ -239,7 +272,78 @@ public sealed class Order : BaseTenantEntity
         }
     }
 
-    public void AssignToDelivery(Guid deliveryId)
+    /// <summary>Puts the order on a vehicle's route (null: no vehicle). Orders already on a run follow the run instead.</summary>
+    public void AssignVehicle(Guid? vehicleId, bool manual)
+    {
+        if (IsFinal)
+        {
+            throw new DomainException($"O pedido {Number} já foi encerrado.");
+        }
+
+        if (DeliveryId is not null && vehicleId != VehicleId)
+        {
+            throw new DomainException($"O pedido {Number} já está em uma rota: troque o veículo da rota ou retire o pedido dela.");
+        }
+
+        VehicleId = vehicleId;
+        VehicleAssignedManually = manual && vehicleId is not null;
+    }
+
+    /// <summary>
+    /// The automatic assignment (coverage areas). Ignored for orders placed by hand on a vehicle, already on a
+    /// run or closed. True when the vehicle changed.
+    /// </summary>
+    public bool TryAutoAssignVehicle(Guid? vehicleId)
+    {
+        if (IsFinal || DeliveryId is not null || VehicleAssignedManually || vehicleId == VehicleId)
+        {
+            return false;
+        }
+
+        VehicleId = vehicleId;
+        return true;
+    }
+
+    /// <summary>The run carrying this order moved to another vehicle (breakdown): the order goes with it.</summary>
+    public void FollowRunVehicle(Guid deliveryId, Guid vehicleId)
+    {
+        if (DeliveryId != deliveryId)
+        {
+            throw new DomainException($"O pedido {Number} não está nesta rota.");
+        }
+
+        VehicleId = vehicleId;
+        VehicleAssignedManually = true;
+    }
+
+    /// <summary>Staff corrected the delivery address (or only its pin). Not possible once the order is closed.</summary>
+    public void ChangeDeliveryAddress(Address address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        if (IsFinal)
+        {
+            throw new DomainException($"O pedido {Number} já foi encerrado.");
+        }
+
+        DeliveryAddress = address.Clone();
+    }
+
+    /// <summary>Fills in the map position found for the delivery address (geocoding). Closed orders are left as they are.</summary>
+    public bool LocateDeliveryAddress(GeoPoint point, LocationAccuracy accuracy)
+    {
+        if (IsFinal)
+        {
+            return false;
+        }
+
+        var address = DeliveryAddress.Clone();
+        address.SetLocation(point, accuracy);
+        DeliveryAddress = address;
+        return true;
+    }
+
+    public void AssignToDelivery(Guid deliveryId, Guid? vehicleId = null)
     {
         if (Status is not (OrderStatus.Confirmed or OrderStatus.Preparing or OrderStatus.ReadyForDelivery))
         {
@@ -252,6 +356,11 @@ public sealed class Order : BaseTenantEntity
         }
 
         DeliveryId = deliveryId;
+        if (vehicleId is not null)
+        {
+            VehicleId = vehicleId;
+            VehicleAssignedManually = true;
+        }
     }
 
     public void UnassignFromDelivery()
@@ -284,6 +393,101 @@ public sealed class Order : BaseTenantEntity
 
         DeliveredAt = now;
         ChangeStatus(OrderStatus.Delivered, now, by, note);
+    }
+
+    /// <summary>
+    /// Staff records the delivery by hand: made without the driver's app, or on the driver's behalf. A pending order
+    /// is confirmed on the way (a prepaid one must be paid first). An order on a run is closed through the run: the
+    /// application completes the run's stop, or takes the order off a run that has not left yet.
+    /// </summary>
+    public void RecordDelivery(DateTime deliveredAt, string? by, string? note)
+    {
+        if (IsFinal)
+        {
+            throw new DomainException($"O pedido {Number} já foi encerrado.");
+        }
+
+        if (DeliveryId is not null && Status != OrderStatus.OutForDelivery)
+        {
+            throw new DomainException($"Retire o pedido {Number} da rota planejada antes de registrar a entrega.");
+        }
+
+        if (deliveredAt < PlacedAt)
+        {
+            throw new DomainException("A entrega não pode ser anterior ao pedido.");
+        }
+
+        if (Status == OrderStatus.Pending)
+        {
+            Confirm(deliveredAt, by);
+        }
+
+        DeliveredAt = deliveredAt;
+        ChangeStatus(OrderStatus.Delivered, deliveredAt, by, note);
+    }
+
+    /// <summary>
+    /// An order entered after it had already been delivered (retroactive): confirmed and delivered at
+    /// <paramref name="deliveredAt"/>, without going through a run.
+    /// </summary>
+    public void RecordPastDelivery(DateTime deliveredAt, string? by, string? note)
+    {
+        if (Status != OrderStatus.Pending || DeliveryId is not null)
+        {
+            throw new DomainException($"O pedido {Number} já está em andamento.");
+        }
+
+        IsRetroactive = true;
+        RecordDelivery(deliveredAt, by, note);
+    }
+
+    /// <summary>
+    /// Until when (store wall clock) the customer may cancel this order: null when no deadline applies (the store
+    /// turned it off, or the order has no delivery date), and then only a pending order can be cancelled.
+    /// </summary>
+    public DateTime? CustomerCancelDeadline(DeliverySchedule schedule) =>
+        schedule.CustomerCanCancel && ScheduledDate is { } date ? schedule.CancellationDeadline(date) : null;
+
+    /// <summary>
+    /// The customer may cancel an unpaid order before it leaves: until the store's deadline, or (with no deadline)
+    /// while the store has not confirmed it yet.
+    /// </summary>
+    public bool CanBeCancelledByCustomer(DeliverySchedule schedule, DateTime localNow) =>
+        CustomerCancelRefusal(schedule, localNow) is null;
+
+    public void EnsureCustomerCanCancel(DeliverySchedule schedule, DateTime localNow)
+    {
+        if (CustomerCancelRefusal(schedule, localNow) is { } reason)
+        {
+            throw new DomainException(reason);
+        }
+    }
+
+    private string? CustomerCancelRefusal(DeliverySchedule schedule, DateTime localNow)
+    {
+        if (Status == OrderStatus.Cancelled)
+        {
+            return "Este pedido já está cancelado.";
+        }
+
+        if (Status is OrderStatus.OutForDelivery or OrderStatus.Delivered)
+        {
+            return "Este pedido já saiu para entrega.";
+        }
+
+        if (AmountPaid > 0)
+        {
+            return "Este pedido já foi pago. Fale com a loja para cancelar.";
+        }
+
+        if (CustomerCancelDeadline(schedule) is { } deadline)
+        {
+            return schedule.IsBeforeCancellationDeadline(ScheduledDate!.Value, localNow)
+                ? null
+                : $"O prazo para cancelar terminou em {deadline:dd/MM} às {deadline:HH:mm}. Fale com a loja.";
+        }
+
+        return Status == OrderStatus.Pending ? null : "Este pedido já está em andamento. Fale com a loja para cancelar.";
     }
 
     /// <summary>The driver could not deliver: back to the queue so it can go on another run.</summary>

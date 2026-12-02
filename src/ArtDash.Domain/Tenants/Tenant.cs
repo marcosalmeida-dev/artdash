@@ -1,4 +1,4 @@
-namespace ArtDash.Domain.Tenants;
+﻿namespace ArtDash.Domain.Tenants;
 
 /// <summary>
 /// A white-label customer of the platform: its own brand, settings, users and data.
@@ -28,6 +28,8 @@ public sealed class Tenant : BaseAuditableEntity
     public TenantBranding Branding { get; set; } = new();
     public TenantStoreSettings Store { get; set; } = new();
     public TenantPaymentSettings Payments { get; set; } = new();
+    public TenantTrackerSettings Tracker { get; set; } = new();
+    public TenantRoutingSettings Routing { get; set; } = new();
 
     /// <summary>Store address: shown to customers and used as the map centre.</summary>
     public Address Address { get; set; } = new();

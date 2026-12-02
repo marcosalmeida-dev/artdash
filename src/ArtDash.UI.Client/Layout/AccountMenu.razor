@@ -32,6 +32,7 @@
         @if (User.IsCustomer())
         {
             <MudMenuItem Href="/meus-pedidos" Icon="@Icons.Material.Rounded.ShoppingBag">@L["Nav.MyOrders"]</MudMenuItem>
+            <MudMenuItem Href="/meus-pontos" Icon="@Icons.Material.Rounded.Loyalty">@L["Nav.MyPoints"]</MudMenuItem>
             <MudMenuItem Href="/minha-conta" Icon="@Icons.Material.Rounded.Person">@L["Nav.MyAccount"]</MudMenuItem>
         }
         <MudMenuItem Href="/conta/senha" Icon="@Icons.Material.Rounded.Password">@L["Nav.ChangePassword"]</MudMenuItem>

@@ -4,10 +4,12 @@
 @inject OrdersApi Orders
 @inject StoreState Store
 @inject RealtimeClient Realtime
+@inject IDialogService Dialogs
 @inject UiActions Ui
 
-@* Kanban of the open orders (artstore-fs' OrderKanban, simplified). Drag a card to move the order;
-   only the moves Order.MoveTo allows are offered. "Out for delivery" is set by the driver's run. *@
+@* Kanban of the open orders (artstore-fs' OrderKanban, simplified), by delivery date. Drag a card to move the
+   order; only the moves Order.MoveTo allows are offered. "Out for delivery" is set by the driver's run; dropping
+   on "Delivered today" opens the delivery dialog (date, recipient, money at the door). *@
 <div class="ad-page ad-page--wide">
     <PageHeader Title="@L["Board.Title"]" Icon="@Icons.Material.Rounded.ViewKanban" Subtitle="@L["Board.Subtitle"]">
         <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.Refresh" OnClick="LoadAsync" Disabled="_loading">@L["Common.Refresh"]</MudButton>
@@ -30,7 +32,7 @@
                     <div class="ad-board__column ad-tone--@StatusStyles.For(status).ToString().ToLowerInvariant()">
                         <div class="ad-board__head">
                             <MudIcon Icon="@StatusStyles.Icon(status)" Size="Size.Small" />
-                            <span class="ad-board__name">@L.Enum(status)</span>
+                            <span class="ad-board__name">@(status == OrderStatus.Delivered ? L["Board.DeliveredToday"] : L.Enum(status))</span>
                             <span class="ad-board__count">@_orders.Count(o => o.Status == status)</span>
                         </div>
                         <MudDropZone T="OrderListItemDto" Identifier="@status.ToString()" Class="ad-board__zone" />
@@ -38,10 +40,17 @@
                 }
             </ChildContent>
             <ItemRenderer>
-                <div class="ad-board__card @(context.PaymentStatus == PaymentStatus.Paid ? "is-paid" : null)">
+                <div class="@CardClass(context)">
                     <div class="ad-board__card-top">
                         <a class="ad-link" href="@($"/admin/pedidos/{context.Id}")">#@context.Number</a>
-                        <span class="ad-muted ad-small">@Fmt.Elapsed(DateTime.UtcNow - context.PlacedAt)</span>
+                        @if (context.Status == OrderStatus.Delivered && context.DeliveredAt is { } deliveredAt)
+                        {
+                            <span class="ad-small ad-text-success">@L["Board.DeliveredAt", Fmt.Time(Store.ToLocal(deliveredAt))]</span>
+                        }
+                        else
+                        {
+                            <span class="ad-muted ad-small">@Fmt.Elapsed(Store.Now - Store.ToLocal(context.PlacedAt))</span>
+                        }
                     </div>
                     <div class="ad-board__customer">@context.CustomerName</div>
                     @if (!string.IsNullOrWhiteSpace(context.District))
@@ -53,8 +62,14 @@
                         <StatusChip Text="@L.Enum(context.PaymentStatus)" Color="@StatusStyles.For(context.PaymentStatus)" Variant="Variant.Outlined" />
                     </div>
                     <div class="ad-board__tags">
+                        @if (context.ScheduledDate is { } scheduled && context.Status != OrderStatus.Delivered)
+                        {
+                            <span class="@DateClass(scheduled)" title="@L["Orders.ScheduledDate"]">
+                                <MudIcon Icon="@Icons.Material.Rounded.Event" Size="Size.Small" /> @DateText(scheduled)
+                            </span>
+                        }
                         <span><MudIcon Icon="@StatusStyles.Icon(context.PaymentTiming)" Size="Size.Small" /> @L.Enum(context.PaymentTiming)</span>
-                        @if (context.DeliveryId is not null)
+                        @if (context.DeliveryId is not null && context.Status != OrderStatus.Delivered)
                         {
                             <span><MudIcon Icon="@Icons.Material.Rounded.Route" Size="Size.Small" /> @L["Board.InDelivery"]</span>
                         }
@@ -72,7 +87,8 @@
 @code {
     private static readonly OrderStatus[] Columns =
     [
-        OrderStatus.Pending, OrderStatus.Confirmed, OrderStatus.Preparing, OrderStatus.ReadyForDelivery, OrderStatus.OutForDelivery
+        OrderStatus.Pending, OrderStatus.Confirmed, OrderStatus.Preparing, OrderStatus.ReadyForDelivery, OrderStatus.OutForDelivery,
+        OrderStatus.Delivered
     ];
 
     private MudDropContainer<OrderListItemDto>? _container;
@@ -101,9 +117,22 @@
         _container?.Refresh();
     }
 
+    private string CardClass(OrderListItemDto order) => string.Join(' ', new[]
+    {
+        "ad-board__card",
+        order.PaymentStatus == PaymentStatus.Paid ? "is-paid" : null,
+        order.Status == OrderStatus.Delivered ? "is-done" : null
+    }.Where(c => c is not null));
+
+    private DateOnly Today => DateOnly.FromDateTime(Store.Today);
+
+    private string? DateClass(DateOnly date) => date < Today ? "is-late" : date == Today ? "is-today" : null;
+
+    private string DateText(DateOnly date) => date == Today ? L["Board.DeliveryToday"] : Fmt.ShortDayAndDate(date);
+
     private bool CanDrop(OrderListItemDto item, string zone) =>
         Enum.TryParse<OrderStatus>(zone, out var target) &&
-        StatusStyles.ManualTargets(item.Status, item.PaymentTiming, item.PaymentStatus, item.DeliveryId is not null).Contains(target);
+        StatusStyles.ManualTargets(item.Status, item.PaymentTiming, item.PaymentStatus).Contains(target);
 
     private async Task OnDroppedAsync(MudItemDropInfo<OrderListItemDto> drop)
     {
@@ -116,9 +145,17 @@
         var index = _orders!.IndexOf(item);
         if (index >= 0)
         {
-            // Optimistic: move the card now, put it back if the API refuses.
+            // Optimistic: move the card now, put it back if the API refuses (or the dialog is closed).
             _orders[index] = item with { Status = target };
             _container?.Refresh();
+        }
+
+        if (target == OrderStatus.Delivered)
+        {
+            await Dialogs.MarkDeliveredAsync(L["Orders.MoveTo.Delivered"], item.Id, item.Number, item.Status, item.DeliveryId is not null,
+                item.PlacedAt, Math.Max(0m, item.Total - item.AmountPaid), item.PaymentTiming, item.PaymentMethod);
+            await LoadAsync();
+            return;
         }
 
         if (!await Ui.RunAsync(() => Orders.ChangeStatusAsync(item.Id, target)))

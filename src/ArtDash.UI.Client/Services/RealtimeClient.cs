@@ -1,5 +1,6 @@
-using ArtDash.Shared.Contracts.Deliveries;
+﻿using ArtDash.Shared.Contracts.Deliveries;
 using ArtDash.Shared.Contracts.Realtime;
+using ArtDash.Shared.Contracts.Tracking;
 using ArtDash.Shared.Json;
 using ArtDash.UI.Client.Auth;
 using ArtDash.UI.Client.Services.Api;
@@ -13,7 +14,7 @@ namespace ArtDash.UI.Client.Services;
 /// <summary>
 /// One SignalR connection per circuit to the realtime hub, opened server-side with the user's token
 /// and the browser's host (so the hub resolves the same tenant). Staff connections receive the
-/// tenant's order and fleet events; tracked orders are re-joined after every reconnect.
+/// tenant's order, fleet and tracker events; tracked orders are re-joined after every reconnect.
 /// Handlers run off the renderer's thread: components must marshal through <c>InvokeAsync</c>.
 /// </summary>
 public sealed class RealtimeClient(
@@ -31,6 +32,7 @@ public sealed class RealtimeClient(
     public event Func<OrderChangedMessage, Task>? OrderChanged;
     public event Func<VehiclePositionDto, Task>? PositionUpdated;
     public event Func<DeliveryChangedMessage, Task>? DeliveryChanged;
+    public event Func<TrackerUpdateMessage, Task>? TrackerUpdated;
 
     public bool IsConnected => _connection?.State == HubConnectionState.Connected;
 
@@ -128,6 +130,7 @@ public sealed class RealtimeClient(
         connection.On<OrderChangedMessage>(RealtimeEvents.OrderChanged, message => RaiseAsync(OrderChanged, message));
         connection.On<VehiclePositionDto>(RealtimeEvents.PositionUpdated, message => RaiseAsync(PositionUpdated, message));
         connection.On<DeliveryChangedMessage>(RealtimeEvents.DeliveryChanged, message => RaiseAsync(DeliveryChanged, message));
+        connection.On<TrackerUpdateMessage>(RealtimeEvents.TrackerUpdated, message => RaiseAsync(TrackerUpdated, message));
         connection.Reconnected += _ => RejoinTrackedAsync(connection);
 
         return connection;

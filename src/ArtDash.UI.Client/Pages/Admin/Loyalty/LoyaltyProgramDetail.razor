@@ -1,0 +1,217 @@
+﻿@page "/admin/fidelidade/{Id:guid}"
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject LoyaltyApi Loyalty
+@inject StoreState Store
+@inject IDialogService Dialogs
+@inject UiActions Ui
+
+@* One loyalty program: its rule, the customers' scores (from delivered orders + manual entries) and the manual
+   entries themselves (credits and redemptions). *@
+<div class="ad-page">
+    @if (_program is null)
+    {
+        <PageHeader Title="@L["Loyalty.Title"]" BackHref="/admin/fidelidade" />
+        <LoadingScreen />
+    }
+    else
+    {
+        <PageHeader Title="@_program.Name" Overline="@L["Loyalty.Overline"]" Icon="@Icons.Material.Rounded.Loyalty" BackHref="/admin/fidelidade"
+                    Subtitle="@LoyaltyText.Rule(L, _program.RuleType, _program.Step, _program.PointsPerStep)">
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.Edit" OnClick="EditAsync">@L["Common.Edit"]</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.AddCircle"
+                       OnClick="@(() => AdjustAsync(null))">@L["Loyalty.Adjust"]</MudButton>
+        </PageHeader>
+
+        <div class="ad-stack">
+            <section class="ad-card">
+                <div class="ad-chips">
+                    <StatusChip Text="@L.Enum(_program.Status)" Color="@LoyaltyText.StatusColor(_program.Status)" Icon="@LoyaltyText.StatusIcon(_program.Status)" />
+                    <StatusChip Text="@LoyaltyText.Window(L, _program.StartsOn, _program.EndsOn)" Icon="@Icons.Material.Rounded.Event" />
+                    @if (_program.RewardPoints is { } goal)
+                    {
+                        <StatusChip Text="@RewardText(goal)" Icon="@Icons.Material.Rounded.EmojiEvents" />
+                    }
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_program.Description))
+                {
+                    <p class="mt-3">@_program.Description</p>
+                }
+                @if (_program.RuleType == LoyaltyRuleType.ProductQuantity)
+                {
+                    <h3 class="ad-section-title mt-3">@L["Loyalty.Products"]</h3>
+                    <div class="ad-chips">
+                        @foreach (var product in _program.Products)
+                        {
+                            <StatusChip Text="@product.Name" Icon="@Icons.Material.Rounded.Inventory2" Variant="Variant.Outlined" />
+                        }
+                    </div>
+                }
+                <p class="ad-muted ad-small mt-3">@L["Loyalty.HowItCounts"]</p>
+            </section>
+
+            @if (_standings is not null)
+            {
+                <div class="ad-stats ad-stats--3">
+                    <StatCard Label="@L["Loyalty.Participants"]" Value="@Fmt.Number(_standings.Count, 0)" Icon="@Icons.Material.Rounded.Groups" />
+                    <StatCard Label="@L["Loyalty.PointsBalance"]" Value="@Fmt.Number(_standings.Sum(s => Math.Max(0, s.Balance)), 0)"
+                              Icon="@Icons.Material.Rounded.Loyalty" Color="Color.Success" Hint="@L["Loyalty.PointsBalanceHint"]" />
+                    <StatCard Label="@AccumulatedLabel" Value="@LoyaltyText.Amount(_program.RuleType, _standings.Sum(s => s.Accumulated))"
+                              Icon="@(_program.RuleType == LoyaltyRuleType.Spending ? Icons.Material.Rounded.Payments : Icons.Material.Rounded.Inventory2)"
+                              Color="Color.Info" />
+                </div>
+            }
+
+            <section class="ad-card">
+                <div class="ad-card__head">
+                    <h2 class="ad-card__title">@L["Loyalty.Customers"]</h2>
+                    <MudTextField T="string" @bind-Value="_search" Placeholder="@L["Loyalty.SearchCustomer"]" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Rounded.Search"
+                                  Immediate="true" DebounceInterval="200" Clearable="true" Class="ad-field--narrow" />
+                </div>
+                @if (_standings is null)
+                {
+                    <LoadingScreen />
+                }
+                else if (_standings.Count == 0)
+                {
+                    <EmptyState Icon="@Icons.Material.Rounded.Groups" Title="@L["Loyalty.NoCustomers"]" Text="@L["Loyalty.NoCustomersHint"]" Class="ad-empty--compact" />
+                }
+                else
+                {
+                    <MudTable T="LoyaltyStandingDto" Items="VisibleStandings" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm" RowsPerPage="25">
+                        <HeaderContent>
+                            <MudTh>@L["Loyalty.Customer"]</MudTh>
+                            <MudTh Class="text-right">@AccumulatedLabel</MudTh>
+                            <MudTh Class="text-right">@L["Loyalty.Earned"]</MudTh>
+                            <MudTh Class="text-right">@L["Loyalty.Adjusted"]</MudTh>
+                            <MudTh Class="text-right">@L["Loyalty.Balance"]</MudTh>
+                            <MudTh></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="@L["Loyalty.Customer"]">@context.CustomerName</MudTd>
+                            <MudTd DataLabel="@AccumulatedLabel" Class="text-right">@LoyaltyText.Amount(_program.RuleType, context.Accumulated)</MudTd>
+                            <MudTd DataLabel="@L["Loyalty.Earned"]" Class="text-right">@Fmt.Number(context.EarnedPoints, 0)</MudTd>
+                            <MudTd DataLabel="@L["Loyalty.Adjusted"]" Class="text-right">@(context.AdjustedPoints == 0 ? "—" : LoyaltyText.SignedPoints(L, context.AdjustedPoints))</MudTd>
+                            <MudTd DataLabel="@L["Loyalty.Balance"]" Class="text-right"><strong>@Fmt.Number(context.Balance, 0)</strong></MudTd>
+                            <MudTd Class="text-right">
+                                <MudTooltip Text="@L["Loyalty.Adjust"]">
+                                    <MudIconButton Icon="@Icons.Material.Rounded.AddCircleOutline" Size="Size.Small" aria-label="@L["Loyalty.Adjust"]"
+                                                   OnClick="@(() => AdjustAsync(context))" />
+                                </MudTooltip>
+                            </MudTd>
+                        </RowTemplate>
+                        <PagerContent><MudTablePager RowsPerPageString="@L["Reports.RowsPerPage"]" InfoFormat="@L["Reports.PageInfo"]" /></PagerContent>
+                    </MudTable>
+                }
+            </section>
+
+            <section class="ad-card">
+                <h2 class="ad-card__title">@L["Loyalty.Adjustments"]</h2>
+                @if (_adjustments is null)
+                {
+                    <LoadingScreen />
+                }
+                else if (_adjustments.Count == 0)
+                {
+                    <p class="ad-muted">@L["Loyalty.NoAdjustments"]</p>
+                }
+                else
+                {
+                    <div class="ad-rows ad-rows--compact">
+                        @foreach (var adjustment in _adjustments)
+                        {
+                            <div class="ad-row">
+                                <span class="ad-row__icon">
+                                    <MudIcon Icon="@(adjustment.Points > 0 ? Icons.Material.Rounded.AddCircle : Icons.Material.Rounded.RemoveCircle)"
+                                             Color="@(adjustment.Points > 0 ? Color.Success : Color.Warning)" />
+                                </span>
+                                <span class="ad-row__main">
+                                    <strong>@adjustment.CustomerName</strong>
+                                    <span class="ad-small">@adjustment.Reason</span>
+                                    <span class="ad-muted ad-small">@AdjustmentMeta(adjustment)</span>
+                                </span>
+                                <span class="ad-row__side">
+                                    <strong class="@(adjustment.Points > 0 ? "ad-text-success" : "ad-text-warning")">@LoyaltyText.SignedPoints(L, adjustment.Points)</strong>
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private LoyaltyProgramDto? _program;
+    private IReadOnlyList<LoyaltyStandingDto>? _standings;
+    private IReadOnlyList<LoyaltyAdjustmentDto>? _adjustments;
+    private string? _search;
+
+    private string AccumulatedLabel => _program?.RuleType == LoyaltyRuleType.ProductQuantity
+        ? L["Loyalty.AccumulatedQuantity"]
+        : L["Loyalty.AccumulatedSpending"];
+
+    private IEnumerable<LoyaltyStandingDto> VisibleStandings
+    {
+        get
+        {
+            var term = _search?.Trim();
+            return string.IsNullOrEmpty(term)
+                ? _standings ?? []
+                : (_standings ?? []).Where(s => s.CustomerName.Contains(term, StringComparison.CurrentCultureIgnoreCase));
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Store.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _program = await Ui.LoadAsync(() => Loyalty.GetProgramAsync(Id)) ?? _program;
+        if (_program is null)
+        {
+            return;
+        }
+
+        _standings = await Ui.LoadAsync(() => Loyalty.GetStandingsAsync(Id)) ?? [];
+        _adjustments = await Ui.LoadAsync(() => Loyalty.GetAdjustmentsAsync(Id)) ?? [];
+    }
+
+    private string RewardText(int goal) => L["Loyalty.RewardChip", LoyaltyText.Points(L, goal), _program?.RewardDescription ?? string.Empty];
+
+    private string AdjustmentMeta(LoyaltyAdjustmentDto adjustment) =>
+        string.IsNullOrWhiteSpace(adjustment.CreatedBy)
+            ? Fmt.DateAndTime(Store.ToLocal(adjustment.CreatedAt))
+            : L["Loyalty.AdjustmentMeta", Fmt.DateAndTime(Store.ToLocal(adjustment.CreatedAt)), adjustment.CreatedBy];
+
+    private async Task EditAsync()
+    {
+        var parameters = new DialogParameters<LoyaltyProgramDialog> { { x => x.Program, _program } };
+        var dialog = await Dialogs.ShowAsync<LoyaltyProgramDialog>(L["Loyalty.Edit"], parameters, DialogServiceExtensions.Form(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task AdjustAsync(LoyaltyStandingDto? standing)
+    {
+        var parameters = new DialogParameters<LoyaltyAdjustDialog>
+        {
+            { x => x.ProgramId, Id },
+            { x => x.Standing, standing }
+        };
+
+        var dialog = await Dialogs.ShowAsync<LoyaltyAdjustDialog>(L["Loyalty.Adjust"], parameters, DialogServiceExtensions.Form());
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+}

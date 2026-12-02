@@ -1,4 +1,4 @@
-using ArtDash.Application.Features.Customers;
+﻿using ArtDash.Application.Features.Customers;
 using ArtDash.Shared.Contracts.Orders;
 
 namespace ArtDash.Application.Features.Orders;
@@ -31,10 +31,13 @@ internal sealed class SearchOrdersQueryHandler(IApplicationDbContext db, ICurren
     }
 }
 
-/// <summary>Everything still in motion, for the kanban board.</summary>
+/// <summary>
+/// Everything still in motion for the kanban board, by delivery date, plus what was delivered today (the last
+/// column, where staff drops an order to record its delivery).
+/// </summary>
 public sealed record GetOrderBoardQuery : IQuery<IReadOnlyList<OrderListItemDto>>;
 
-internal sealed class GetOrderBoardQueryHandler(IApplicationDbContext db)
+internal sealed class GetOrderBoardQueryHandler(IApplicationDbContext db, ICurrentTenant currentTenant, TimeProvider clock)
     : IQueryHandler<GetOrderBoardQuery, IReadOnlyList<OrderListItemDto>>
 {
     private static readonly OrderStatus[] BoardStatuses =
@@ -43,13 +46,20 @@ internal sealed class GetOrderBoardQueryHandler(IApplicationDbContext db)
         OrderStatus.ReadyForDelivery, OrderStatus.OutForDelivery
     ];
 
-    public async Task<IReadOnlyList<OrderListItemDto>> Handle(GetOrderBoardQuery query, CancellationToken cancellationToken) =>
-        await db.Orders.AsNoTracking()
-            .Where(o => BoardStatuses.Contains(o.Status))
-            .OrderBy(o => o.PlacedAt)
+    public async Task<IReadOnlyList<OrderListItemDto>> Handle(GetOrderBoardQuery query, CancellationToken cancellationToken)
+    {
+        var zone = await TenantTime.GetZoneAsync(db, currentTenant, cancellationToken);
+        var (todayStart, _) = TenantClock.DayBoundsUtc(clock.GetUtcNow().UtcDateTime, zone);
+
+        return await db.Orders.AsNoTracking()
+            .Where(o => BoardStatuses.Contains(o.Status) || (o.Status == OrderStatus.Delivered && o.DeliveredAt >= todayStart))
+            .OrderBy(o => o.ScheduledDate == null)
+            .ThenBy(o => o.ScheduledDate)
+            .ThenBy(o => o.PlacedAt)
             .Select(OrderProjections.ToListItem)
             .Take(500)
             .ToListAsync(cancellationToken);
+    }
 }
 
 public sealed record GetOrderQuery(Guid Id) : IQuery<OrderDto>;
@@ -59,10 +69,9 @@ internal sealed class GetOrderQueryHandler(IApplicationDbContext db, ICurrentTen
 {
     public async Task<OrderDto> Handle(GetOrderQuery query, CancellationToken cancellationToken)
     {
-        var zone = await TenantTime.GetZoneAsync(db, currentTenant, cancellationToken);
-        var today = TenantTime.Today(clock.GetUtcNow().UtcDateTime, zone);
+        var calendar = await TenantTime.GetCalendarAsync(db, currentTenant, cancellationToken);
 
-        return await OrderDetailsLoader.LoadAsync(db, o => o.Id == query.Id, today, cancellationToken)
+        return await OrderDetailsLoader.LoadAsync(db, o => o.Id == query.Id, calendar, clock.GetUtcNow().UtcDateTime, cancellationToken)
                ?? throw new NotFoundException("Pedido", query.Id);
     }
 }
@@ -81,10 +90,9 @@ internal sealed class GetReceivablesQueryHandler(IApplicationDbContext db, ICurr
         DateOnly? dueFrom = filter.DueFrom is { } from ? DateOnly.FromDateTime(from) : null;
         DateOnly? dueTo = filter.DueTo is { } to ? DateOnly.FromDateTime(to) : null;
 
-        var invoiced = db.Orders.AsNoTracking()
-            .Where(o => o.PaymentTiming == PaymentTiming.Invoiced && o.Status != OrderStatus.Cancelled);
+        var receivables = db.Orders.AsNoTracking().Receivables();
 
-        var open = invoiced.Where(o => o.PaymentStatus != PaymentStatus.Paid);
+        var open = receivables.Where(o => o.PaymentStatus != PaymentStatus.Paid);
         var totalOpen = await open.SumAsync(o => (decimal?)(o.Total - o.AmountPaid), cancellationToken) ?? 0m;
         var overdue = open.Where(o => o.DueDate < today);
         var totalOverdue = await overdue.SumAsync(o => (decimal?)(o.Total - o.AmountPaid), cancellationToken) ?? 0m;
@@ -94,15 +102,16 @@ internal sealed class GetReceivablesQueryHandler(IApplicationDbContext db, ICurr
         {
             ReceivableFilter.Open => open,
             ReceivableFilter.Overdue => overdue,
-            ReceivableFilter.Paid => invoiced.Where(o => o.PaymentStatus == PaymentStatus.Paid),
-            _ => invoiced
+            ReceivableFilter.Paid => receivables.Where(o => o.PaymentStatus == PaymentStatus.Paid),
+            _ => receivables
         };
 
+        // Invoices by due date first, then what was delivered without payment, oldest delivery first.
         var page = await filtered
             .WhereIf(term is not null, o => o.Number.Contains(term!) || o.CustomerName.ToLower().Contains(term!))
             .WhereIf(dueFrom is not null, o => o.DueDate >= dueFrom)
             .WhereIf(dueTo is not null, o => o.DueDate <= dueTo)
-            .OrderBy(o => o.DueDate).ThenBy(o => o.Number)
+            .OrderBy(o => o.DueDate == null).ThenBy(o => o.DueDate).ThenBy(o => o.DeliveredAt).ThenBy(o => o.Number)
             .Select(o => new ReceivableDto
             {
                 OrderId = o.Id,
@@ -113,6 +122,8 @@ internal sealed class GetReceivablesQueryHandler(IApplicationDbContext db, ICurr
                 AmountPaid = o.AmountPaid,
                 Outstanding = o.Total - o.AmountPaid,
                 PlacedAt = o.PlacedAt,
+                PaymentTiming = o.PaymentTiming,
+                DeliveredAt = o.DeliveredAt,
                 DueDate = o.DueDate,
                 PaymentStatus = o.PaymentStatus,
                 IsOverdue = o.PaymentStatus != PaymentStatus.Paid && o.DueDate < today
@@ -142,11 +153,12 @@ internal sealed class GetDeliverableOrdersQueryHandler(IApplicationDbContext db)
         var orders = await db.Orders.AsNoTracking()
             .Where(o => o.DeliveryId == null &&
                         (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing || o.Status == OrderStatus.ReadyForDelivery))
-            .OrderBy(o => o.PlacedAt)
+            .OrderBy(o => o.ScheduledDate == null).ThenBy(o => o.ScheduledDate).ThenBy(o => o.PlacedAt)
             .Select(o => new
             {
-                o.Id, o.Number, o.CustomerName, o.Status, o.PaymentTiming, o.PaymentStatus, o.Total,
-                o.DeliveryAddress.District, o.DeliveryAddress.City, o.DeliveryAddress.Latitude, o.DeliveryAddress.Longitude, o.PlacedAt
+                o.Id, o.Number, o.CustomerName, o.Status, o.PaymentTiming, o.PaymentStatus, o.Total, o.ScheduledDate,
+                o.DeliveryAddress.District, o.DeliveryAddress.City, o.DeliveryAddress.Latitude, o.DeliveryAddress.Longitude, o.PlacedAt,
+                o.DeliveryAddress.Street, AddressNumber = o.DeliveryAddress.Number, o.DeliveryAddress.Accuracy, o.VehicleId, o.VehicleAssignedManually
             })
             .ToListAsync(cancellationToken);
 
@@ -180,9 +192,14 @@ internal sealed class GetDeliverableOrdersQueryHandler(IApplicationDbContext db)
                 TotalWeightKg = weight,
                 District = o.District,
                 City = o.City,
+                AddressLine = string.Join(", ", new[] { o.Street, o.AddressNumber }.Where(s => !string.IsNullOrWhiteSpace(s))),
                 Latitude = o.Latitude,
                 Longitude = o.Longitude,
-                PlacedAt = o.PlacedAt
+                Accuracy = o.Latitude is null ? null : o.Accuracy,
+                PlacedAt = o.PlacedAt,
+                ScheduledDate = o.ScheduledDate,
+                VehicleId = o.VehicleId,
+                VehicleAssignedManually = o.VehicleAssignedManually
             };
         }).ToList();
     }
@@ -215,10 +232,10 @@ internal sealed class GetMyOrderQueryHandler(IApplicationDbContext db, ICurrentU
     public async Task<OrderDto> Handle(GetMyOrderQuery query, CancellationToken cancellationToken)
     {
         var customer = await CustomerRules.GetForUserAsync(db, currentUser.RequiredUserId(), tracking: false, cancellationToken);
-        var zone = await TenantTime.GetZoneAsync(db, currentTenant, cancellationToken);
-        var today = TenantTime.Today(clock.GetUtcNow().UtcDateTime, zone);
+        var calendar = await TenantTime.GetCalendarAsync(db, currentTenant, cancellationToken);
 
-        return await OrderDetailsLoader.LoadAsync(db, o => o.Id == query.Id && o.CustomerId == customer.Id, today, cancellationToken)
+        return await OrderDetailsLoader.LoadAsync(
+                   db, o => o.Id == query.Id && o.CustomerId == customer.Id, calendar, clock.GetUtcNow().UtcDateTime, cancellationToken)
                ?? throw new NotFoundException("Pedido", query.Id);
     }
 }
@@ -257,6 +274,7 @@ internal sealed class GetOrderTrackingQueryHandler(IApplicationDbContext db)
         var history = await db.OrderStatusHistory.IgnoreQueryFilters().AsNoTracking()
             .Where(h => h.OrderId == order.Id)
             .OrderBy(h => h.ChangedAt)
+            .ThenBy(h => h.ToStatus)
             .Select(h => new OrderStatusHistoryDto(h.FromStatus, h.ToStatus, h.ChangedAt, null, null))
             .ToListAsync(cancellationToken);
 

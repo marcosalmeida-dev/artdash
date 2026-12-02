@@ -1,4 +1,4 @@
-namespace ArtDash.Shared.Constants;
+﻿namespace ArtDash.Shared.Constants;
 
 /// <summary>SignalR hub path, client events and hub methods shared by server and client.</summary>
 public static class RealtimeEvents
@@ -9,6 +9,7 @@ public static class RealtimeEvents
     public const string OrderChanged = nameof(OrderChanged);
     public const string PositionUpdated = nameof(PositionUpdated);
     public const string DeliveryChanged = nameof(DeliveryChanged);
+    public const string TrackerUpdated = nameof(TrackerUpdated);
 
     // Client -> server methods
     public const string TrackOrder = nameof(TrackOrder);

@@ -1,4 +1,4 @@
-namespace ArtDash.UI.Controllers;
+﻿namespace ArtDash.UI.Controllers;
 
 /// <summary>
 /// Base for the REST controllers. Controllers stay thin: bind the request, send a command or query,
@@ -23,4 +23,7 @@ public static class RateLimitPolicies
 
     /// <summary>Anonymous public lookups (tracking), per client IP.</summary>
     public const string Public = "public";
+
+    /// <summary>Address lookups on the map (the provider allows one request per second for the whole app).</summary>
+    public const string Geocoding = "geocoding";
 }

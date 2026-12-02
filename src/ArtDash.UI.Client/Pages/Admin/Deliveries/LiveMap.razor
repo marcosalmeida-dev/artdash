@@ -1,20 +1,28 @@
-@page "/admin/rastreamento"
+﻿@* Disabled: no route. /admin/rastreamento is the tracker fleet page (Fleet/FleetTracking.razor), which also
+   shows the vehicles on a run. To bring this map back, give it a route of its own. *@
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @implements IAsyncDisposable
 @inject DeliveriesApi Deliveries
+@inject FleetApi Fleet
 @inject StoreState Store
 @inject RealtimeClient Realtime
 @inject UiActions Ui
 
-@* Every vehicle on a run in progress, moving live as the drivers' phones report. *@
+@*
+    Every vehicle on a run in progress, moving live as the drivers' phones (or the tracker) report. Each one is
+    named by its driver, then the vehicle's name or type and its plate. The vehicles' coverage areas can be
+    shown under them to see who is off their route.
+*@
 <div class="ad-page ad-page--wide">
     <PageHeader Title="@L["LiveMap.Title"]" Icon="@Icons.Material.Rounded.Map" Subtitle="@L["LiveMap.Subtitle"]">
+        <MudButton Variant="Variant.Text" StartIcon="@(_showAreas ? Icons.Material.Rounded.LayersClear : Icons.Material.Rounded.Layers)"
+                   OnClick="ToggleAreas">@(_showAreas ? L["Routing.HideAreas"] : L["Routing.ShowAreas"])</MudButton>
         <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.CenterFocusStrong" OnClick="FitAsync">@L["LiveMap.FitAll"]</MudButton>
     </PageHeader>
 
     <div class="ad-split ad-split--map">
         <section class="ad-card ad-card--flush">
-            <LeafletMap @ref="_map" Markers="_markers" Height="calc(100vh - 230px)" AutoFit="false"
+            <LeafletMap @ref="_map" Markers="_markers" Areas="_areas" Height="calc(100vh - 230px)" AutoFit="false"
                         CenterLatitude="@Store.Info.Address?.Latitude" CenterLongitude="@Store.Info.Address?.Longitude" Zoom="12" />
         </section>
 
@@ -27,14 +35,15 @@
             else
             {
                 <div class="ad-rows">
-                    @foreach (var position in _positions.Values.OrderBy(p => p.DeliveryNumber))
+                    @foreach (var position in _positions.Values.OrderBy(p => p.DriverName).ThenBy(p => p.DeliveryNumber))
                     {
                         var stale = DateTime.UtcNow - position.RecordedAt > TimeSpan.FromMinutes(5);
                         <div class="ad-row ad-row--select" @onclick="@(() => FocusAsync(position))">
                             <span class="ad-row__icon"><MudIcon Icon="@StatusStyles.Icon(position.VehicleType)" /></span>
                             <span class="ad-row__main">
-                                <strong>@position.DriverName</strong>
-                                <span class="ad-muted ad-small">@position.VehiclePlate · @position.DeliveryNumber</span>
+                                <strong>@(position.DriverName ?? L["Fleet.NoDriver"])</strong>
+                                <span class="ad-small">@VehicleOf(position)</span>
+                                <span class="ad-muted ad-small">@L["Deliveries.RunNumber", position.DeliveryNumber]</span>
                                 <span class="ad-small @(stale ? "ad-text-warning" : "ad-muted")">
                                     @L["Deliveries.LastSeen", Fmt.Time(Store.ToLocal(position.RecordedAt))]
                                     @(position.SpeedKmh is { } speed ? $" · {Math.Round(speed)} km/h" : "")
@@ -56,19 +65,28 @@
     private readonly Dictionary<Guid, VehiclePositionDto> _positions = [];
     private LeafletMap? _map;
     private IReadOnlyList<MapMarker> _markers = [];
+    private IReadOnlyList<MapArea>? _areas;
+    private IReadOnlyList<VehicleDto>? _vehicles;
+    private bool _showAreas;
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadPositionsAsync();
+        Realtime.PositionUpdated += OnPositionAsync;
+        Realtime.DeliveryChanged += OnDeliveryChangedAsync;
+        await Realtime.EnsureStartedAsync();
+    }
+
+    private async Task LoadPositionsAsync()
+    {
         var positions = await Ui.LoadAsync(() => Deliveries.GetPositionsAsync()) ?? [];
+        _positions.Clear();
         foreach (var position in positions)
         {
             _positions[position.DeliveryId] = position;
         }
 
         BuildMarkers();
-        Realtime.PositionUpdated += OnPositionAsync;
-        Realtime.DeliveryChanged += OnDeliveryChangedAsync;
-        await Realtime.EnsureStartedAsync();
     }
 
     private void BuildMarkers()
@@ -82,9 +100,14 @@
         _markers = markers;
     }
 
-    private static MapMarker Marker(VehiclePositionDto position) =>
+    private string VehicleOf(VehiclePositionDto position) =>
+        FleetText.Vehicle(L, position.VehicleType, position.VehicleName, position.VehicleModel, position.VehiclePlate);
+
+    private MapMarker Marker(VehiclePositionDto position) =>
         new(position.DeliveryId.ToString(), position.Latitude, position.Longitude, MapMarkerKinds.Vehicle,
-            position.VehiclePlate, $"{position.DriverName} · {position.DeliveryNumber}", position.Heading);
+            FleetText.MarkerTag(position.DriverName, position.VehiclePlate),
+            $"{FleetText.DriverAndVehicle(L, position.DriverName, position.VehicleType, position.VehicleName, position.VehicleModel, position.VehiclePlate)}\n{L["Deliveries.RunNumber", position.DeliveryNumber]}",
+            position.Heading);
 
     private Task OnPositionAsync(VehiclePositionDto position) => InvokeAsync(async () =>
     {
@@ -103,15 +126,39 @@
         StateHasChanged();
     });
 
-    /// <summary>A finished or cancelled run leaves the map.</summary>
-    private Task OnDeliveryChangedAsync(DeliveryChangedMessage message) => InvokeAsync(() =>
+    /// <summary>A finished or cancelled run leaves the map; a run with another vehicle or driver is reloaded.</summary>
+    private Task OnDeliveryChangedAsync(DeliveryChangedMessage message) => InvokeAsync(async () =>
     {
-        if (message.Status is DeliveryStatus.Completed or DeliveryStatus.Cancelled && _positions.Remove(message.DeliveryId))
+        if (message.Status is DeliveryStatus.Completed or DeliveryStatus.Cancelled)
         {
-            BuildMarkers();
+            if (_positions.Remove(message.DeliveryId))
+            {
+                BuildMarkers();
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        if (message.Status == DeliveryStatus.InProgress)
+        {
+            await LoadPositionsAsync();
             StateHasChanged();
         }
     });
+
+    private async Task ToggleAreas()
+    {
+        _showAreas = !_showAreas;
+        if (_showAreas && _vehicles is null)
+        {
+            _vehicles = await Ui.LoadAsync(() => Fleet.GetVehiclesAsync(onlyActive: true)) ?? [];
+        }
+
+        _areas = _showAreas
+            ? (_vehicles ?? []).Select(v => FleetText.Area(v, L)).Where(a => a is not null).Select(a => a!).ToList()
+            : [];
+    }
 
     private async Task FocusAsync(VehiclePositionDto position)
     {

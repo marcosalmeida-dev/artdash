@@ -1,0 +1,129 @@
+﻿@inject OrdersApi Orders
+@inject UiActions Ui
+@inject StoreState Store
+
+@* Staff records a delivery made without the driver's app (or on the driver's behalf): when, who received it and
+   the money taken at the door. On a run in progress the order's stop is closed; a planned run loses the order. *@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        <p class="ad-muted mb-3">@L["Deliver.Intro", OrderNumber]</p>
+        @if (RunNotice is { } notice)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" Icon="@Icons.Material.Rounded.Route">@notice</MudAlert>
+        }
+        <MudGrid Spacing="2">
+            <MudItem xs="7" sm="6">
+                <MudDatePicker @bind-Date="_date" Label="@L["Deliver.Date"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               MinDate="@MinDate" MaxDate="@Store.Today" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" />
+            </MudItem>
+            <MudItem xs="5" sm="6">
+                <MudTimePicker @bind-Time="_time" Label="@L["Deliver.Time"]" Variant="Variant.Outlined" Margin="Margin.Dense" AmPm="false" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_request.RecipientName" Label="@L["Deliver.Recipient"]"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="150" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField T="string" @bind-Value="_request.Notes" Label="@L["Deliver.Notes"]"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="300" />
+            </MudItem>
+        </MudGrid>
+
+        @if (Outstanding > 0)
+        {
+            <MudSwitch T="bool" @bind-Value="_collected" Color="Color.Success" Class="mt-3"
+                       Label="@L["Deliver.Collected", Fmt.Money(Outstanding)]" />
+            @if (_collected)
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="PaymentMethod" @bind-Value="_method" Label="@L["Payments.Method"]"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(m => L.Enum(m))">
+                            @foreach (var method in Enum.GetValues<PaymentMethod>())
+                            {
+                                <MudSelectItem T="PaymentMethod" Value="@method">@L.Enum(method)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="decimal" @bind-Value="_amount" Label="@L["Payments.Amount"]"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Min="0.01m" Max="@Outstanding"
+                                         Format="N2" Culture="@Fmt.Culture" Adornment="Adornment.Start" AdornmentText="R$" />
+                    </MudItem>
+                </MudGrid>
+            }
+            else
+            {
+                <p class="ad-small ad-text-warning mt-1">@L["Deliver.StaysOpen"]</p>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Success" DropShadow="false" Disabled="@(_saving || _date is null)"
+                   OnClick="SaveAsync" StartIcon="@StatusStyles.Icon(OrderStatus.Delivered)">@L["Orders.MoveTo.Delivered"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter] public Guid OrderId { get; set; }
+    [Parameter] public string OrderNumber { get; set; } = string.Empty;
+    [Parameter] public OrderStatus Status { get; set; }
+    [Parameter] public bool OnRun { get; set; }
+    [Parameter] public DateTime PlacedAt { get; set; }
+    [Parameter] public decimal Outstanding { get; set; }
+    [Parameter] public PaymentTiming PaymentTiming { get; set; }
+    [Parameter] public PaymentMethod? SuggestedMethod { get; set; }
+
+    private readonly MarkOrderDeliveredRequest _request = new();
+    private DateTime? _date;
+    private TimeSpan? _time;
+    private bool _collected;
+    private PaymentMethod _method;
+    private decimal _amount;
+    private bool _saving;
+
+    private DateTime MinDate => Store.ToLocal(PlacedAt).Date;
+
+    private string? RunNotice => OnRun
+        ? L[Status == OrderStatus.OutForDelivery ? "Deliver.ClosesStop" : "Deliver.LeavesPlannedRun"].Value
+        : null;
+
+    protected override void OnInitialized()
+    {
+        var now = Store.Now;
+        _date = now.Date;
+        _time = new TimeSpan(now.Hour, now.Minute, 0);
+
+        // Paid at the door is the usual case for on-delivery orders; invoices are settled later.
+        _collected = PaymentTiming == PaymentTiming.OnDelivery;
+        _method = SuggestedMethod ?? PaymentMethod.Pix;
+        _amount = Outstanding;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_date is not { } date)
+        {
+            return;
+        }
+
+        _saving = true;
+
+        // Wall-clock time of the store (Unspecified kind): the API converts it with the store's time zone.
+        var local = date.Date + (_time ?? TimeSpan.Zero);
+        var now = Store.Now;
+        _request.DeliveredAt = DateTime.SpecifyKind(local > now ? now : local, DateTimeKind.Unspecified);
+        _request.CollectedAmount = _collected && Outstanding > 0 ? _amount : null;
+        _request.CollectedMethod = _collected && Outstanding > 0 ? _method : null;
+
+        if (await Ui.RunAsync(() => Orders.MarkDeliveredAsync(OrderId, _request), L["Deliver.Done", OrderNumber]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

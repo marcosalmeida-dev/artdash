@@ -33,6 +33,11 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
             .HasForeignKey(o => o.DeliveryId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<Vehicle>()
+            .WithMany()
+            .HasForeignKey(o => o.VehicleId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasMany(o => o.Items).WithOne().HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(o => o.StatusHistory).WithOne().HasForeignKey(h => h.OrderId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(o => o.Payments).WithOne().HasForeignKey(p => p.OrderId).OnDelete(DeleteBehavior.Cascade);
@@ -42,10 +47,12 @@ internal sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Navigation(o => o.Payments).UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.HasIndex(o => new { o.TenantId, o.Number }).IsUnique();
+        builder.HasIndex(o => new { o.TenantId, o.VehicleId, o.Status });
         builder.HasIndex(o => o.TrackingCode).IsUnique();
         builder.HasIndex(o => new { o.TenantId, o.Status });
         builder.HasIndex(o => new { o.TenantId, o.CustomerId });
         builder.HasIndex(o => new { o.TenantId, o.PlacedAt });
+        builder.HasIndex(o => new { o.TenantId, o.ScheduledDate });
         builder.HasIndex(o => new { o.TenantId, o.PaymentTiming, o.PaymentStatus });
         builder.HasIndex(o => o.DeliveryId);
     }

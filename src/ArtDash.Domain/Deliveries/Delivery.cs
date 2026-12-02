@@ -1,4 +1,4 @@
-namespace ArtDash.Domain.Deliveries;
+﻿namespace ArtDash.Domain.Deliveries;
 
 /// <summary>
 /// A delivery run: one driver, one vehicle and an ordered list of stops (orders).
@@ -27,6 +27,12 @@ public sealed class Delivery : BaseTenantEntity
     public string? Notes { get; private set; }
     public string? CancellationReason { get; private set; }
 
+    /// <summary>The vehicle the run started with, when it was replaced on the way (breakdown).</summary>
+    public Guid? PreviousVehicleId { get; private set; }
+
+    public DateTime? VehicleChangedAt { get; private set; }
+    public string? VehicleChangeReason { get; private set; }
+
     public double? LastLatitude { get; private set; }
     public double? LastLongitude { get; private set; }
     public double? LastSpeedKmh { get; private set; }
@@ -54,10 +60,7 @@ public sealed class Delivery : BaseTenantEntity
             throw new DomainException($"O motorista {driver.Name} está inativo.");
         }
 
-        if (!vehicle.IsActive)
-        {
-            throw new DomainException($"O veículo {vehicle.Plate} está inativo.");
-        }
+        vehicle.EnsureInService();
 
         if (orderIds.Count == 0)
         {
@@ -101,6 +104,53 @@ public sealed class Delivery : BaseTenantEntity
         Raise(new DeliveryStatusChangedEvent(this));
     }
 
+    /// <summary>
+    /// Moves the run to another vehicle (the first one broke down or is needed elsewhere). The stops, the
+    /// trail and the driver stay; positions from now on come from the new vehicle.
+    /// </summary>
+    public void ChangeVehicle(Vehicle vehicle, string? reason, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(vehicle);
+        EnsureOpen();
+
+        if (vehicle.Id == VehicleId)
+        {
+            throw new DomainException($"A rota {Number} já está com o veículo {vehicle.Plate}.");
+        }
+
+        vehicle.EnsureInService();
+
+        PreviousVehicleId = VehicleId;
+        VehicleId = vehicle.Id;
+        Vehicle = vehicle;
+        VehicleChangedAt = now;
+        VehicleChangeReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        Raise(new DeliveryReassignedEvent(this));
+    }
+
+    /// <summary>Another driver takes the run (drivers can move between vehicles at any time).</summary>
+    public void ChangeDriver(Driver driver)
+    {
+        ArgumentNullException.ThrowIfNull(driver);
+        EnsureOpen();
+
+        if (driver.Id == DriverId)
+        {
+            return;
+        }
+
+        if (!driver.IsActive)
+        {
+            throw new DomainException($"O motorista {driver.Name} está inativo.");
+        }
+
+        DriverId = driver.Id;
+        Driver = driver;
+        Raise(new DeliveryReassignedEvent(this));
+    }
+
+    public bool IsOpen => Status is DeliveryStatus.Planned or DeliveryStatus.InProgress;
+
     public void RecordPosition(double latitude, double longitude, double? speedKmh, double? heading, DateTime recordedAt)
     {
         if (Status != DeliveryStatus.InProgress)
@@ -142,6 +192,31 @@ public sealed class Delivery : BaseTenantEntity
         return stop;
     }
 
+    /// <summary>
+    /// Takes an order off a run that has not left yet (the order was cancelled, delivered by other means or is
+    /// going on another run). The other stops keep their order. False when no stop is left: cancel the run.
+    /// </summary>
+    public bool RemoveStop(Guid orderId)
+    {
+        if (Status != DeliveryStatus.Planned)
+        {
+            throw new DomainException($"A rota {Number} já saiu ou foi encerrada: o pedido não pode ser retirado dela.");
+        }
+
+        var stop = _stops.FirstOrDefault(s => s.OrderId == orderId)
+            ?? throw new DomainException($"O pedido não está na rota {Number}.");
+
+        _stops.Remove(stop);
+
+        var sequence = 1;
+        foreach (var remaining in _stops.OrderBy(s => s.Sequence))
+        {
+            remaining.MoveTo(sequence++);
+        }
+
+        return _stops.Count > 0;
+    }
+
     public void Finish(DateTime now)
     {
         EnsureInProgress();
@@ -172,6 +247,14 @@ public sealed class Delivery : BaseTenantEntity
         CancellationReason = reason.Trim();
         CompletedAt = now;
         Raise(new DeliveryStatusChangedEvent(this));
+    }
+
+    private void EnsureOpen()
+    {
+        if (!IsOpen)
+        {
+            throw new DomainException($"A rota {Number} já foi encerrada.");
+        }
     }
 
     private void EnsureInProgress()
@@ -210,6 +293,8 @@ public sealed class DeliveryStop : BaseEntity, ITenantEntity
     public string? RecipientName { get; private set; }
     public string? Notes { get; private set; }
     public string? FailureReason { get; private set; }
+
+    internal void MoveTo(int sequence) => Sequence = sequence;
 
     internal void Complete(DateTime now, string? recipientName, string? notes)
     {
@@ -277,3 +362,6 @@ public sealed class VehiclePosition : BaseEntity, ITenantEntity
 }
 
 public sealed record DeliveryStatusChangedEvent(Delivery Delivery) : DomainEvent;
+
+/// <summary>The run changed vehicle or driver.</summary>
+public sealed record DeliveryReassignedEvent(Delivery Delivery) : DomainEvent;

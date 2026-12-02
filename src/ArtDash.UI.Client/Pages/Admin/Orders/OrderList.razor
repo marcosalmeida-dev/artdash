@@ -56,7 +56,29 @@
                     </CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="@L["Orders.PlacedAt"]" Sortable="false">
-                    <CellTemplate>@Fmt.DateAndTime(Store.ToLocal(context.Item.PlacedAt))</CellTemplate>
+                    <CellTemplate>
+                        @Fmt.DateAndTime(Store.ToLocal(context.Item.PlacedAt))
+                        @if (context.Item.IsRetroactive)
+                        {
+                            <span class="ad-cell-sub">@L["Orders.Retroactive"]</span>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <TemplateColumn Title="@L["Orders.ScheduledDate"]" Sortable="false">
+                    <CellTemplate>
+                        @if (context.Item.Status == OrderStatus.Delivered && context.Item.DeliveredAt is { } deliveredAt)
+                        {
+                            <span class="ad-text-success">@Fmt.Date(Store.ToLocal(deliveredAt))</span>
+                        }
+                        else if (context.Item.ScheduledDate is { } scheduled)
+                        {
+                            @Fmt.ShortDayAndDate(scheduled)
+                        }
+                        else
+                        {
+                            <span class="ad-muted">—</span>
+                        }
+                    </CellTemplate>
                 </TemplateColumn>
                 <TemplateColumn Title="@L["Orders.Customer"]" Sortable="false">
                     <CellTemplate>

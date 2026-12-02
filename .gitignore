@@ -369,3 +369,6 @@ test.log
 CLAUDE.local.md
 .claude/settings.local.json
 /src/ArtDash.UI/appsettings.Development.json
+
+# Internal commercial planning (not versioned)
+/docs/precificacao.md

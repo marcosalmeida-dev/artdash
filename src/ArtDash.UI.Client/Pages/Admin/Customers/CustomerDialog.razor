@@ -1,4 +1,6 @@
+@using ArtDash.Shared.Documents
 @inject CustomersApi Customers
+@inject StoreState Store
 @inject UiActions Ui
 
 @* Create / edit a customer: identification, contacts, delivery address and the pay-later (invoicing) terms. *@
@@ -36,11 +38,33 @@
                         <MudTextField T="string" @bind-Value="_request.Document" Label="@(IsCompany ? L["Customers.Cnpj"] : L["Customers.Cpf"])"
                                       Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="18" />
                     </MudItem>
+                    @if (IsCompany)
+                    {
+                        @* The IE format depends on the state: the mask follows the address' UF (the field is re-created when it changes). *@
+                        <MudItem xs="12" sm="5">
+                            @if (IsExempt)
+                            {
+                                <MudTextField T="string" Value="@StateRegistration.Exempt" Label="@L["Customers.StateRegistration"]"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="true" />
+                            }
+                            else
+                            {
+                                <MudTextField @key="_ieState" T="string" @bind-Value="_request.StateRegistration" Mask="_ieMask"
+                                              Label="@L["Customers.StateRegistration"]" HelperText="@StateRegistrationHint"
+                                              Validation="@(new Func<string?, string?>(ValidateStateRegistration))"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            }
+                        </MudItem>
+                        <MudItem xs="12" sm="3" Class="d-flex align-start">
+                            <MudCheckBox T="bool" Value="IsExempt" ValueChanged="OnExemptChanged" Color="Color.Primary"
+                                         Label="@L["Customers.StateRegistrationExemptLabel"]" Dense="true" />
+                        </MudItem>
+                    }
                     <MudItem xs="12" sm="4">
                         <MudTextField T="string" @bind-Value="_request.Phone" Label="@L["Customers.Phone"]" Variant="Variant.Outlined"
                                       Margin="Margin.Dense" InputType="InputType.Telephone" MaxLength="20" />
                     </MudItem>
-                    <MudItem xs="12" sm="4">
+                    <MudItem xs="12" sm="@(IsCompany ? 8 : 4)">
                         <MudTextField T="string" @bind-Value="_request.Email" Label="@L["Customers.Email"]" Variant="Variant.Outlined"
                                       Margin="Margin.Dense" InputType="InputType.Email" MaxLength="150"
                                       HelperText="@(_hasLogin ? L["Customers.EmailLoginHint"].Value : null)" />
@@ -48,7 +72,16 @@
                 </MudGrid>
 
                 <h3 class="ad-section-title">@L["Customers.DeliveryAddress"]</h3>
-                <AddressEditor Address="_request.Address" />
+                <AddressEditor Address="_request.Address" AddressChanged="OnAddressChanged" />
+
+                <h3 class="ad-section-title">@L["Customers.MinimumOrder"]</h3>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="decimal?" @bind-Value="_request.MinimumOrderAmount" Label="@L["Customers.MinimumOrderLabel"]"
+                                         HelperText="@MinimumOrderHint" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                         Min="0m" Format="N2" Culture="@Fmt.Culture" Adornment="Adornment.Start" AdornmentText="R$" />
+                    </MudItem>
+                </MudGrid>
 
                 <h3 class="ad-section-title">@L["Customers.PayLater"]</h3>
                 <MudSwitch T="bool" @bind-Value="_request.AllowInvoicing" Color="Color.Primary" Label="@L["Customers.AllowInvoicing"]" />
@@ -99,10 +132,28 @@
     private bool _hasLogin;
     private bool _saving;
 
+    // Input mask of the IE for the address' state; _ieState keys the field so a new mask takes effect.
+    private string _ieState = string.Empty;
+    private IMask _ieMask = new PatternMask(StateRegistration.DefaultMask);
+
     private bool IsCompany => _request?.Type == CustomerType.Company;
+
+    private bool IsExempt => StateRegistration.IsExempt(_request?.StateRegistration);
+
+    private string AddressState => (_request?.Address.State ?? string.Empty).Trim().ToUpperInvariant();
+
+    private string StateRegistrationHint => StateRegistration.IsKnownState(AddressState)
+        ? L["Customers.StateRegistrationHint", AddressState]
+        : L["Customers.StateRegistrationNoState"];
+
+    private string MinimumOrderHint => Store.Info.MinimumOrderAmount is { } storeMinimum && storeMinimum > 0
+        ? L["Customers.MinimumOrderHint", Fmt.Money(storeMinimum)]
+        : L["Customers.MinimumOrderHintNoStore"];
 
     protected override async Task OnInitializedAsync()
     {
+        await Store.EnsureLoadedAsync();
+
         if (CustomerId is not { } id)
         {
             _request = new SaveCustomerRequest();
@@ -119,6 +170,55 @@
         _request = SaveCustomerRequest.From(customer);
         _openBalance = customer.OpenBalance;
         _hasLogin = customer.UserId is not null;
+        UpdateStateRegistrationMask();
+    }
+
+    private void OnAddressChanged(AddressDto address)
+    {
+        if (AddressState != _ieState)
+        {
+            UpdateStateRegistrationMask();
+        }
+    }
+
+    /// <summary>Uses the mask of the address' state and lays out what was typed (or saved) with it.</summary>
+    private void UpdateStateRegistrationMask()
+    {
+        if (_request is null)
+        {
+            return;
+        }
+
+        _ieState = AddressState;
+        _ieMask = new PatternMask(StateRegistration.MaskFor(_ieState));
+        if (!IsExempt)
+        {
+            var formatted = StateRegistration.Format(_request.StateRegistration, _ieState);
+            _request.StateRegistration = formatted.Length == 0 ? null : formatted;
+        }
+    }
+
+    private void OnExemptChanged(bool exempt)
+    {
+        if (_request is not null)
+        {
+            _request.StateRegistration = exempt ? StateRegistration.Exempt : null;
+        }
+    }
+
+    private string? ValidateStateRegistration(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || StateRegistration.IsExempt(value))
+        {
+            return null;
+        }
+
+        if (!StateRegistration.IsKnownState(AddressState))
+        {
+            return L["Customers.StateRegistrationNoState"];
+        }
+
+        return StateRegistration.IsValid(value, AddressState) ? null : L["Customers.StateRegistrationInvalid", AddressState];
     }
 
     private void OnTypeChanged(CustomerType type)
@@ -132,6 +232,7 @@
         if (type == CustomerType.Individual)
         {
             _request.TradeName = null;
+            _request.StateRegistration = null;
         }
     }
 
@@ -146,6 +247,7 @@
         var request = _request;
         request.Document = string.IsNullOrWhiteSpace(request.Document) ? null : Fmt.Digits(request.Document);
         request.Phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim();
+        request.StateRegistration = request.Type == CustomerType.Company ? StateRegistration.Normalize(request.StateRegistration) : null;
 
         var saved = CustomerId is { } id
             ? await Ui.RunAsync(() => Customers.UpdateAsync(id, request), L["Common.Saved"])

@@ -1,0 +1,65 @@
+﻿@inject OrdersApi Orders
+@inject UiActions Ui
+@inject StoreState Store
+
+@* Moves the expected delivery date. Staff may agree any day from today on with the customer; the customer's
+   cancellation deadline follows the new date. *@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        <MudDatePicker @bind-Date="_date" Label="@L["Orders.ScheduledDate"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       MinDate="@Store.Today" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" />
+        @if (Selected is { } date)
+        {
+            @if (!Schedule.IsDeliveryDay(date))
+            {
+                <p class="ad-small ad-text-warning mt-2">@L["Schedule.NotADeliveryDay", Fmt.LongDayAndDate(date)]</p>
+            }
+            @if (Schedule.CustomerCanCancel)
+            {
+                <p class="ad-small ad-muted mt-2">@L["Schedule.CustomerCancelsUntil", Fmt.Deadline(Schedule.CancellationDeadline(date))]</p>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_saving || Selected is null)"
+                   OnClick="SaveAsync" StartIcon="@Icons.Material.Rounded.Event">@L["Common.Save"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter] public Guid OrderId { get; set; }
+    [Parameter] public DateOnly? Current { get; set; }
+
+    private DateTime? _date;
+    private bool _saving;
+
+    private DeliverySchedule Schedule => Store.Info.Schedule;
+
+    private DateOnly? Selected => _date is { } date ? DateOnly.FromDateTime(date) : null;
+
+    protected override void OnInitialized()
+    {
+        var today = DateOnly.FromDateTime(Store.Today);
+        var initial = Current is { } current && current >= today ? current : Schedule.FirstAvailable(today);
+        _date = initial.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Selected is not { } date)
+        {
+            return;
+        }
+
+        _saving = true;
+        if (await Ui.RunAsync(() => Orders.RescheduleAsync(OrderId, date), L["Schedule.Saved", Fmt.Date(date)]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

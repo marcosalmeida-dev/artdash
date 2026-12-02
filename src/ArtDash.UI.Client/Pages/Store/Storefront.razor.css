@@ -73,6 +73,17 @@
     backdrop-filter: blur(6px);
 }
 
+.sf-fact--link {
+    color: inherit;
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.sf-fact--link:hover,
+.sf-fact--link:focus-visible {
+    background: rgba(255, 255, 255, .22);
+}
+
 .sf-toolbar {
     position: sticky;
     top: 64px;

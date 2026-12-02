@@ -1,4 +1,4 @@
-using ArtDash.Shared.Contracts.Realtime;
+﻿using ArtDash.Shared.Contracts.Realtime;
 
 namespace ArtDash.Application.Features.Realtime;
 
@@ -31,11 +31,20 @@ internal sealed class OrderRealtimeEventHandler(IRealtimeNotifier notifier, Time
             cancellationToken);
 }
 
-internal sealed class DeliveryRealtimeEventHandler(IRealtimeNotifier notifier) : IDomainEventHandler<DeliveryStatusChangedEvent>
+internal sealed class DeliveryRealtimeEventHandler(IRealtimeNotifier notifier)
+    : IDomainEventHandler<DeliveryStatusChangedEvent>,
+      IDomainEventHandler<DeliveryReassignedEvent>
 {
     public Task Handle(DeliveryStatusChangedEvent domainEvent, CancellationToken cancellationToken) =>
+        NotifyAsync(domainEvent.Delivery, cancellationToken);
+
+    /// <summary>Another vehicle or driver: the live map and the run page reload the run.</summary>
+    public Task Handle(DeliveryReassignedEvent domainEvent, CancellationToken cancellationToken) =>
+        NotifyAsync(domainEvent.Delivery, cancellationToken);
+
+    private Task NotifyAsync(Delivery delivery, CancellationToken cancellationToken) =>
         notifier.DeliveryChangedAsync(
-            domainEvent.Delivery.TenantId,
-            new DeliveryChangedMessage(domainEvent.Delivery.Id, domainEvent.Delivery.Number, domainEvent.Delivery.Status),
+            delivery.TenantId,
+            new DeliveryChangedMessage(delivery.Id, delivery.Number, delivery.Status),
             cancellationToken);
 }

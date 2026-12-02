@@ -1,4 +1,5 @@
 using ArtDash.Shared.Contracts.Customers;
+using ArtDash.Shared.Documents;
 
 namespace ArtDash.Application.Features.Customers;
 
@@ -76,11 +77,24 @@ public sealed class SaveCustomerRequestValidator : AbstractValidator<SaveCustome
         RuleFor(x => x.Name).NotEmpty().WithName("Nome").MaximumLength(150);
         RuleFor(x => x.TradeName).MaximumLength(150);
         RuleFor(x => x.Document).BrazilianDocument();
+        RuleFor(x => x.StateRegistration).MaximumLength(20).WithName("Inscrição Estadual");
+        // Each state has its own IE format: checked against the address' UF (individuals have none: dropped on save).
+        RuleFor(x => x.StateRegistration)
+            .Cascade(CascadeMode.Stop)
+            .Must((request, _) => StateRegistration.IsKnownState(request.Address.State))
+            .WithMessage("Informe a UF do endereço para validar a Inscrição Estadual.")
+            .Must((request, ie) => StateRegistration.IsValid(ie, request.Address.State))
+            .WithMessage(x => $"Inscrição Estadual inválida para {x.Address.State.Trim().ToUpperInvariant()}.")
+            .When(x => x.Type == CustomerType.Company
+                       && !string.IsNullOrWhiteSpace(x.StateRegistration)
+                       && !StateRegistration.IsExempt(x.StateRegistration));
         RuleFor(x => x.Email).EmailAddress().When(x => !string.IsNullOrWhiteSpace(x.Email)).MaximumLength(150);
         RuleFor(x => x.Phone).Phone();
         RuleFor(x => x.Address).SetValidator(new AddressDtoValidator());
         RuleFor(x => x.PaymentTermDays).InclusiveBetween(0, 180);
         RuleFor(x => x.CreditLimit).GreaterThanOrEqualTo(0).When(x => x.CreditLimit.HasValue);
+        RuleFor(x => x.MinimumOrderAmount).GreaterThanOrEqualTo(0).When(x => x.MinimumOrderAmount.HasValue)
+            .WithMessage("O pedido mínimo não pode ser negativo.");
         RuleFor(x => x.Notes).MaximumLength(1000);
     }
 }
@@ -157,12 +171,17 @@ internal sealed class DeleteCustomerCommandHandler(IApplicationDbContext db, ICu
 
 public sealed record GetMyProfileQuery : IQuery<MyProfileDto>;
 
-internal sealed class GetMyProfileQueryHandler(IApplicationDbContext db, ICurrentUser currentUser)
+internal sealed class GetMyProfileQueryHandler(IApplicationDbContext db, ICurrentTenant currentTenant, ICurrentUser currentUser)
     : IQueryHandler<GetMyProfileQuery, MyProfileDto>
 {
     public async Task<MyProfileDto> Handle(GetMyProfileQuery query, CancellationToken cancellationToken)
     {
         var customer = await CustomerRules.GetForUserAsync(db, currentUser.RequiredUserId(), tracking: false, cancellationToken);
+        var tenantId = currentTenant.RequiredId();
+        var storeMinimum = await db.Tenants.AsNoTracking()
+            .Where(t => t.Id == tenantId)
+            .Select(t => t.Store.MinimumOrderAmount)
+            .FirstOrDefaultAsync(cancellationToken);
 
         return new MyProfileDto
         {
@@ -173,7 +192,8 @@ internal sealed class GetMyProfileQueryHandler(IApplicationDbContext db, ICurren
             Document = customer.Document,
             Address = customer.Address.ToDto(),
             AllowInvoicing = customer.AllowInvoicing,
-            PaymentTermDays = customer.PaymentTermDays
+            PaymentTermDays = customer.PaymentTermDays,
+            MinimumOrderAmount = customer.EffectiveMinimumOrder(storeMinimum)
         };
     }
 }
@@ -232,12 +252,14 @@ internal static class CustomerRules
         customer.Name = request.Name.Trim();
         customer.TradeName = request.TradeName.NullIfWhiteSpace();
         customer.Document = Customer.NormalizeDocument(request.Document);
+        customer.StateRegistration = request.Type == CustomerType.Company ? StateRegistration.Normalize(request.StateRegistration) : null;
         customer.Email = request.Email.NullIfWhiteSpace()?.ToLowerInvariant();
         customer.Phone = request.Phone.NullIfWhiteSpace();
         customer.Address = request.Address.ToDomain();
         customer.AllowInvoicing = request.AllowInvoicing;
         customer.PaymentTermDays = request.PaymentTermDays;
         customer.CreditLimit = request.CreditLimit is > 0 ? request.CreditLimit : null;
+        customer.MinimumOrderAmount = request.MinimumOrderAmount;
         customer.Notes = request.Notes.NullIfWhiteSpace();
         customer.IsActive = request.IsActive;
     }
@@ -289,12 +311,14 @@ internal static class CustomerMapper
         Name = customer.Name,
         TradeName = customer.TradeName,
         Document = customer.Document,
+        StateRegistration = customer.StateRegistration,
         Email = customer.Email,
         Phone = customer.Phone,
         Address = customer.Address.ToDto(),
         AllowInvoicing = customer.AllowInvoicing,
         PaymentTermDays = customer.PaymentTermDays,
         CreditLimit = customer.CreditLimit,
+        MinimumOrderAmount = customer.MinimumOrderAmount,
         Notes = customer.Notes,
         IsActive = customer.IsActive,
         UserId = customer.UserId,

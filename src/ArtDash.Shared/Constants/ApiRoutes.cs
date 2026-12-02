@@ -22,4 +22,8 @@ public static class ApiRoutes
     public const string Users = "api/users";
     public const string Dashboard = "api/dashboard";
     public const string Reports = "api/reports";
+    public const string Tracker = "api/tracker";
+    public const string Routing = "api/routing";
+    public const string Geocoding = "api/geocoding";
+    public const string Loyalty = "api/loyalty";
 }

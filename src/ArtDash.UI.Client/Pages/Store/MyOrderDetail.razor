@@ -60,6 +60,14 @@
             <div class="ad-grid-2">
                 <section class="ad-card">
                     <h2 class="ad-card__title">@L["Checkout.DeliveryAddress"]</h2>
+                    @if (_order.Status == OrderStatus.Delivered && _order.DeliveredAt is { } deliveredAt)
+                    {
+                        <p class="ad-text-success"><strong>@L["Orders.DeliveredOn", Fmt.DateAndTime(Store.ToLocal(deliveredAt))]</strong></p>
+                    }
+                    else if (_order.ScheduledDate is { } scheduled && _order.Status != OrderStatus.Cancelled)
+                    {
+                        <p><strong>@L["MyOrders.DeliveryOn", Fmt.LongDayAndDate(scheduled)]</strong></p>
+                    }
                     <p class="ad-address-line">@_order.DeliveryAddress.ToSingleLine()</p>
                     @if (!string.IsNullOrWhiteSpace(_order.Notes))
                     {
@@ -93,11 +101,19 @@
 
             @if (CanCancel)
             {
-                <div class="d-flex justify-center">
+                <div class="d-flex flex-column align-center gap-1">
                     <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Rounded.Cancel" OnClick="CancelAsync">
                         @L["MyOrders.Cancel"]
                     </MudButton>
+                    @if (_order.CustomerCancelDeadline is { } deadline)
+                    {
+                        <span class="ad-muted ad-small">@L["MyOrders.CancelUntil", Fmt.Deadline(Store.ToLocal(deadline))]</span>
+                    }
                 </div>
+            }
+            else if (_order.Status is not (OrderStatus.Cancelled or OrderStatus.Delivered or OrderStatus.OutForDelivery))
+            {
+                <p class="ad-muted ad-small text-center">@CannotCancelText</p>
             }
         </div>
     }
@@ -117,7 +133,15 @@
         order.PaymentStatus != PaymentStatus.Paid &&
         Store.Info.Payments.OnlinePaymentAvailable;
 
-    private bool CanCancel => _order is { Status: OrderStatus.Pending, AmountPaid: 0m };
+    /// <summary>Decided by the server: unpaid, not on the road, and before the store's deadline.</summary>
+    private bool CanCancel => _order?.CustomerCanCancel == true;
+
+    private string CannotCancelText => _order switch
+    {
+        { AmountPaid: > 0 } => L["MyOrders.CannotCancelPaid"],
+        { CustomerCancelDeadline: { } deadline } => L["MyOrders.CancelDeadlinePassed", Fmt.Deadline(Store.ToLocal(deadline))],
+        _ => L["MyOrders.CannotCancel"]
+    };
 
     protected override async Task OnInitializedAsync()
     {

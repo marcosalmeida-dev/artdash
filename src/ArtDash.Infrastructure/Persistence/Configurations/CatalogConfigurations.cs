@@ -50,6 +50,7 @@ internal sealed class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.Property(c => c.Name).HasMaxLength(150).IsRequired();
         builder.Property(c => c.TradeName).HasMaxLength(150);
         builder.Property(c => c.Document).HasMaxLength(14);
+        builder.Property(c => c.StateRegistration).HasMaxLength(20);
         builder.Property(c => c.Email).HasMaxLength(150);
         builder.Property(c => c.Phone).HasMaxLength(20);
         builder.Property(c => c.Notes).HasMaxLength(1000);

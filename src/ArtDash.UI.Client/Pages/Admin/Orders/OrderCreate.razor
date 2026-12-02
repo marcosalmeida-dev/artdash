@@ -3,14 +3,17 @@
 @inject OrdersApi Orders
 @inject CustomersApi Customers
 @inject CatalogApi Catalog
+@inject FleetApi Fleet
 @inject StoreState Store
 @inject UiActions Ui
 @inject NavigationManager Navigation
 
 @* Back-office order (phone, WhatsApp, sales rep). Prices come from the catalog on the server; the fee
-   and a discount can be set here. Post-paid orders entered by staff are confirmed right away. *@
+   and a discount can be set here. Post-paid orders entered by staff are confirmed right away.
+   "Already delivered" records a past delivery (retroactive order): the date it happened, the price charged
+   then, and whether it was paid or is still open (then it shows in Receivables). *@
 <div class="ad-page">
-    <PageHeader Title="@L["NewOrder.Title"]" Icon="@Icons.Material.Rounded.AddShoppingCart" BackHref="/admin/pedidos" />
+    <PageHeader Title="@(_retroactive ? L["NewOrder.RetroTitle"] : L["NewOrder.Title"])" Icon="@Icons.Material.Rounded.AddShoppingCart" BackHref="/admin/pedidos" />
 
     <div class="ad-split ad-split--wide">
         <div class="ad-stack">
@@ -73,11 +76,25 @@
                             @foreach (var line in _lines)
                             {
                                 <tr>
-                                    <td><span class="ad-items__name">@line.Product.Name</span><span class="ad-items__sku">@Fmt.Money(line.Product.Price) / @L.Enum(line.Product.Unit)</span></td>
+                                    <td>
+                                        <span class="ad-items__name">@line.Product.Name</span>
+                                        @if (!_retroactive)
+                                        {
+                                            <span class="ad-items__sku">@Fmt.Money(line.Product.Price) / @L.Enum(line.Product.Unit)</span>
+                                        }
+                                    </td>
+                                    @if (_retroactive)
+                                    {
+                                        <td class="text-right" style="width:130px">
+                                            <MudNumericField T="decimal" @bind-Value="line.Price" Variant="Variant.Text" Margin="Margin.Dense" Min="0m"
+                                                             Format="N2" Culture="@Fmt.Culture" HideSpinButtons="true" Adornment="Adornment.Start"
+                                                             AdornmentText="R$" aria-label="@L["Orders.UnitPrice"]" />
+                                        </td>
+                                    }
                                     <td class="text-right" style="width:120px">
                                         <MudNumericField T="decimal" @bind-Value="line.Quantity" Variant="Variant.Text" Margin="Margin.Dense" Min="0.001m" HideSpinButtons="true" />
                                     </td>
-                                    <td class="text-right">@Fmt.Money(line.Product.Price * line.Quantity)</td>
+                                    <td class="text-right">@Fmt.Money(PriceOf(line) * line.Quantity)</td>
                                     <td class="text-right" style="width:48px">
                                         <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline" Size="Size.Small" Color="Color.Error"
                                                        aria-label="@L["Common.Remove"]" OnClick="@(() => _lines.Remove(line))" />
@@ -86,6 +103,10 @@
                             }
                         </tbody>
                     </table>
+                    @if (_retroactive)
+                    {
+                        <p class="ad-muted ad-small mt-2">@L["NewOrder.RetroPriceHint"]</p>
+                    }
                 }
             </section>
 
@@ -97,12 +118,59 @@
 
         <aside class="ad-stack">
             <section class="ad-card">
+                <h2 class="ad-card__title"><MudIcon Icon="@Icons.Material.Rounded.Event" Size="Size.Small" /> @L["Orders.Delivery"]</h2>
+                <MudSwitch T="bool" Value="_retroactive" ValueChanged="OnRetroactiveChanged" Color="Color.Primary" Label="@L["NewOrder.AlreadyDelivered"]" />
+                @if (_retroactive)
+                {
+                    <p class="ad-muted ad-small mb-3">@L["NewOrder.RetroHint"]</p>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="7">
+                            <MudDatePicker @bind-Date="_deliveredOn" Label="@L["NewOrder.DeliveredOn"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                           MaxDate="@Store.Today" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" />
+                        </MudItem>
+                        <MudItem xs="5">
+                            <MudTimePicker @bind-Time="_deliveredTime" Label="@L["Deliver.Time"]" Variant="Variant.Outlined" Margin="Margin.Dense" AmPm="false" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string" @bind-Value="_recipient" Label="@L["Deliver.Recipient"]" Variant="Variant.Outlined"
+                                          Margin="Margin.Dense" MaxLength="150" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="@L["NewOrder.DeliveredBy"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Clearable="true" ToStringFunc="VehicleLabel">
+                                @foreach (var vehicle in _vehicles)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@vehicle.Id">@FleetText.Vehicle(L, vehicle)</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                    </MudGrid>
+                }
+                else
+                {
+                    <MudDatePicker @bind-Date="_scheduledOn" Label="@L["Orders.ScheduledDate"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   MinDate="@Store.Today" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" Class="mt-2" />
+                    @if (ScheduledDate is { } scheduled)
+                    {
+                        @if (!Store.Info.Schedule.IsDeliveryDay(scheduled))
+                        {
+                            <p class="ad-small ad-text-warning mt-2">@L["Schedule.NotADeliveryDay", Fmt.LongDayAndDate(scheduled)]</p>
+                        }
+                        @if (Store.Info.Schedule.CustomerCanCancel)
+                        {
+                            <p class="ad-small ad-muted mt-2">@L["Schedule.CustomerCancelsUntil", Fmt.Deadline(Store.Info.Schedule.CancellationDeadline(scheduled))]</p>
+                        }
+                    }
+                }
+            </section>
+
+            <section class="ad-card">
                 <h2 class="ad-card__title">@L["Checkout.Payment"]</h2>
                 <MudSelect T="PaymentTiming" Value="_request.PaymentTiming" ValueChanged="OnTimingChanged" Label="@L["Orders.PaymentTiming"]"
                            Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(t => L.Enum(t))">
                     @foreach (var timing in Enum.GetValues<PaymentTiming>())
                     {
-                        <MudSelectItem T="PaymentTiming" Value="@timing" Disabled="@(timing == PaymentTiming.Invoiced && _customer?.AllowInvoicing != true)">
+                        <MudSelectItem T="PaymentTiming" Value="@timing" Disabled="@(!TimingAllowed(timing))">
                             @L.Enum(timing)
                         </MudSelectItem>
                     }
@@ -114,7 +182,42 @@
                         <MudSelectItem T="PaymentMethod?" Value="@method">@L.Enum(method)</MudSelectItem>
                     }
                 </MudSelect>
-                <p class="ad-muted ad-small mt-2">@L[$"NewOrder.TimingHint.{_request.PaymentTiming}"]</p>
+                @if (_retroactive)
+                {
+                    <MudSwitch T="bool" @bind-Value="_paid" Color="Color.Success" Class="mt-3" Label="@L["NewOrder.AlreadyPaid"]" />
+                    @if (_paid)
+                    {
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudNumericField T="decimal?" @bind-Value="_paidAmount" Label="@L["Payments.Amount"]" Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense" Min="0.01m" Format="N2" Culture="@Fmt.Culture" Placeholder="@Fmt.Money(Total)"
+                                                 HelperText="@L["NewOrder.PaidAmountHint"]" Adornment="Adornment.Start" AdornmentText="R$" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudDatePicker @bind-Date="_paidOn" Label="@L["Payments.PaidAt"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                               MaxDate="@Store.Today" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudTextField T="string" @bind-Value="_paidReference" Label="@L["Payments.Reference"]" Variant="Variant.Outlined"
+                                              Margin="Margin.Dense" MaxLength="200" />
+                            </MudItem>
+                        </MudGrid>
+                    }
+                    else
+                    {
+                        @if (_request.PaymentTiming == PaymentTiming.Invoiced)
+                        {
+                            <MudDatePicker @bind-Date="_dueOn" Label="@L["Orders.DueDate"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                           Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" Clearable="true" Class="mt-2"
+                                           HelperText="@L["NewOrder.RetroDueHint"]" />
+                        }
+                        <p class="ad-small ad-text-warning mt-2">@L["NewOrder.RetroOpenHint"]</p>
+                    }
+                }
+                else
+                {
+                    <p class="ad-muted ad-small mt-2">@L[$"NewOrder.TimingHint.{_request.PaymentTiming}"]</p>
+                }
             </section>
 
             <section class="ad-card ad-summary">
@@ -141,7 +244,9 @@
                 <MudTextField T="string" @bind-Value="_request.Notes" Label="@L["Checkout.Notes"]" Variant="Variant.Outlined"
                               Lines="2" MaxLength="1000" Class="mt-3" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" Size="Size.Large" Class="mt-3"
-                           Disabled="@(!CanPlace)" OnClick="PlaceAsync" StartIcon="@Icons.Material.Rounded.CheckCircle">@L["NewOrder.Place"]</MudButton>
+                           Disabled="@(!CanPlace)" OnClick="PlaceAsync" StartIcon="@Icons.Material.Rounded.CheckCircle">
+                    @(_retroactive ? L["NewOrder.PlaceRetro"] : L["NewOrder.Place"])
+                </MudButton>
             </section>
         </aside>
     </div>
@@ -152,6 +257,9 @@
     {
         public ProductDto Product { get; } = product;
         public decimal Quantity { get; set; } = quantity;
+
+        /// <summary>The price charged (retroactive orders only; the catalog price otherwise).</summary>
+        public decimal Price { get; set; } = product.Price;
     }
 
     private readonly PlaceOrderRequest _request = new() { PaymentTiming = PaymentTiming.OnDelivery, PaymentMethod = PaymentMethod.Pix };
@@ -162,21 +270,78 @@
     private decimal _quantity = 1;
     private bool _placing;
 
-    private decimal Subtotal => _lines.Sum(l => l.Product.Price * l.Quantity);
+    private DateTime? _scheduledOn;
+
+    // Retroactive order (already delivered).
+    private bool _retroactive;
+    private DateTime? _deliveredOn;
+    private TimeSpan? _deliveredTime = new(12, 0, 0);
+    private string? _recipient;
+    private Guid? _vehicleId;
+    private IReadOnlyList<VehicleDto> _vehicles = [];
+    private bool _paid = true;
+    private decimal? _paidAmount;
+    private DateTime? _paidOn;
+    private string? _paidReference;
+    private DateTime? _dueOn;
+
+    private decimal PriceOf(Line line) => _retroactive ? line.Price : line.Product.Price;
+    private decimal Subtotal => _lines.Sum(l => PriceOf(l) * l.Quantity);
     private decimal DefaultFee => Store.DeliveryFeeFor(Subtotal);
     private decimal Fee => _request.DeliveryFeeOverride ?? DefaultFee;
     private decimal Total => Math.Max(0, Subtotal + Fee - (_request.Discount ?? 0));
 
-    private bool CanPlace => !_placing && _customer is not null && _lines.Count > 0 && _lines.All(l => l.Quantity > 0);
+    private DateOnly? ScheduledDate => _scheduledOn is { } date ? DateOnly.FromDateTime(date) : null;
+
+    private bool CanPlace =>
+        !_placing && _customer is not null && _lines.Count > 0 && _lines.All(l => l.Quantity > 0 && PriceOf(l) >= 0) &&
+        TimingAllowed(_request.PaymentTiming) &&
+        (_retroactive ? _deliveredOn is not null : ScheduledDate is not null);
 
     /// <summary>Opened from the customers list: <c>/admin/pedidos/novo?cliente={id}</c>.</summary>
     [SupplyParameterFromQuery(Name = "cliente")]
     public Guid? CustomerFromQuery { get; set; }
 
-    protected override Task OnInitializedAsync() =>
-        CustomerFromQuery is { } customerId
-            ? OnCustomerSelectedAsync(new LookupDto(customerId, string.Empty))
-            : Task.CompletedTask;
+    protected override async Task OnInitializedAsync()
+    {
+        _scheduledOn = Store.Info.Schedule.FirstAvailable(DateOnly.FromDateTime(Store.Today)).ToDateTime(TimeOnly.MinValue);
+
+        if (CustomerFromQuery is { } customerId)
+        {
+            await OnCustomerSelectedAsync(new LookupDto(customerId, string.Empty));
+        }
+    }
+
+    /// <summary>Invoiced needs a customer allowed to; a delivered order cannot be waiting for an online payment.</summary>
+    private bool TimingAllowed(PaymentTiming timing) => timing switch
+    {
+        PaymentTiming.Invoiced => _customer?.AllowInvoicing == true,
+        PaymentTiming.Prepaid => !_retroactive,
+        _ => true
+    };
+
+    private async Task OnRetroactiveChanged(bool retroactive)
+    {
+        _retroactive = retroactive;
+        if (!retroactive)
+        {
+            return;
+        }
+
+        _deliveredOn ??= Store.Today;
+        if (!TimingAllowed(_request.PaymentTiming))
+        {
+            _request.PaymentTiming = PaymentTiming.OnDelivery;
+        }
+
+        if (_vehicles.Count == 0)
+        {
+            _vehicles = await Ui.LoadAsync(() => Fleet.GetVehiclesAsync()) ?? [];
+        }
+    }
+
+    private string VehicleLabel(Guid? id) =>
+        _vehicles.FirstOrDefault(v => v.Id == id) is { } vehicle ? FleetText.Vehicle(L, vehicle) : string.Empty;
 
     private async Task<IEnumerable<LookupDto>> SearchCustomersAsync(string? term, CancellationToken cancellationToken)
     {
@@ -249,15 +414,52 @@
     private async Task PlaceAsync()
     {
         _placing = true;
-        _request.Items = _lines.Select(l => new OrderItemRequest { ProductId = l.Product.Id, Quantity = l.Quantity }).ToList();
+        _request.Items = _lines
+            .Select(l => new OrderItemRequest { ProductId = l.Product.Id, Quantity = l.Quantity, UnitPrice = _retroactive ? l.Price : null })
+            .ToList();
+        _request.ScheduledDate = _retroactive ? null : ScheduledDate;
+        _request.Retroactive = _retroactive ? Retroactive() : null;
 
         PlaceOrderResultDto? result = null;
-        if (await Ui.RunAsync(async () => result = await Orders.PlaceAsync(_request), L["NewOrder.Placed"]) && result is not null)
+        var message = _retroactive ? L["NewOrder.PlacedRetro"] : L["NewOrder.Placed"];
+        if (await Ui.RunAsync(async () => result = await Orders.PlaceAsync(_request), message) && result is not null)
         {
             Navigation.NavigateTo($"/admin/pedidos/{result.OrderId}");
             return;
         }
 
         _placing = false;
+    }
+
+    /// <summary>Store wall-clock times (Unspecified kind): the API converts them with the store's time zone.</summary>
+    private RetroactiveOrderRequest Retroactive()
+    {
+        var deliveredOn = (_deliveredOn ?? Store.Today).Date;
+        var deliveredAt = deliveredOn + (_deliveredTime ?? new TimeSpan(12, 0, 0));
+        if (deliveredAt > Store.Now)
+        {
+            deliveredAt = Store.Now;
+        }
+
+        // Paid the same day: at the delivery; another day: midday.
+        var paidOn = (_paidOn ?? deliveredOn).Date;
+        var paidAt = paidOn == deliveredOn ? deliveredAt : paidOn.AddHours(12);
+
+        return new RetroactiveOrderRequest
+        {
+            DeliveredAt = DateTime.SpecifyKind(deliveredAt, DateTimeKind.Unspecified),
+            RecipientName = _recipient,
+            VehicleId = _vehicleId,
+            DueDate = !_paid && _request.PaymentTiming == PaymentTiming.Invoiced && _dueOn is { } due ? DateOnly.FromDateTime(due) : null,
+            Payment = _paid
+                ? new RetroactivePaymentRequest
+                {
+                    Method = _request.PaymentMethod ?? PaymentMethod.Pix,
+                    Amount = _paidAmount,
+                    PaidAt = DateTime.SpecifyKind(paidAt > Store.Now ? Store.Now : paidAt, DateTimeKind.Unspecified),
+                    Reference = _paidReference
+                }
+                : null
+        };
     }
 }

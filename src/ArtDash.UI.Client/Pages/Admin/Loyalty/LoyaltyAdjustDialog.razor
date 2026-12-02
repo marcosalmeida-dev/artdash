@@ -1,0 +1,119 @@
+﻿@inject LoyaltyApi Loyalty
+@inject CustomersApi Customers
+@inject UiActions Ui
+
+@* A manual entry in a customer's score: credit points, or take them off when the customer redeems a reward
+   (never below zero). Opened from a customer's row (customer fixed) or from the header (choose the customer). *@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                @if (Standing is not null)
+                {
+                    <dl class="ad-kv">
+                        <div><dt>@L["Loyalty.Customer"]</dt><dd>@Standing.CustomerName</dd></div>
+                        <div><dt>@L["Loyalty.CurrentBalance"]</dt><dd>@LoyaltyText.Points(L, Standing.Balance)</dd></div>
+                    </dl>
+                }
+                else
+                {
+                    <MudAutocomplete T="LookupDto" @bind-Value="_customer" SearchFunc="SearchCustomersAsync" ToStringFunc="@(c => c?.Name)"
+                                     Label="@L["Loyalty.Customer"]" Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300"
+                                     ResetValueOnEmptyText="true" Clearable="true" AdornmentIcon="@Icons.Material.Rounded.Search" AutoFocus="true">
+                        <ItemTemplate Context="item">
+                            <div class="ad-cell-main">@item.Name</div>
+                            @if (!string.IsNullOrWhiteSpace(item.Description))
+                            {
+                                <div class="ad-cell-sub">@item.Description</div>
+                            }
+                        </ItemTemplate>
+                    </MudAutocomplete>
+                }
+            </MudItem>
+
+            <MudItem xs="12">
+                <div class="ad-options">
+                    @foreach (var credit in new[] { true, false })
+                    {
+                        <button type="button" class="ad-option @(_credit == credit ? "is-selected" : null)" @onclick="@(() => _credit = credit)">
+                            <span class="ad-option__icon">
+                                <MudIcon Icon="@(credit ? Icons.Material.Rounded.AddCircle : Icons.Material.Rounded.Redeem)" />
+                            </span>
+                            <span class="ad-option__text">
+                                <span class="ad-option__title">@(credit ? L["Loyalty.Credit"] : L["Loyalty.Debit"])</span>
+                                <span class="ad-option__hint">@(credit ? L["Loyalty.CreditHint"] : L["Loyalty.DebitHint"])</span>
+                            </span>
+                            <MudIcon Icon="@(_credit == credit ? Icons.Material.Rounded.RadioButtonChecked : Icons.Material.Rounded.RadioButtonUnchecked)"
+                                     Class="ad-option__check" Size="Size.Small" />
+                        </button>
+                    }
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int" @bind-Value="_points" Label="@L["Loyalty.PointsField"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 Min="1" Max="1000000" />
+            </MudItem>
+            <MudItem xs="12" sm="8">
+                <MudTextField T="string" @bind-Value="_reason" Label="@L["Loyalty.Reason"]" Placeholder="@ReasonPlaceholder"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" RequiredError="@L["Validation.Required"]" MaxLength="300" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(_saving || !CanSave)" OnClick="SaveAsync"
+                   StartIcon="@Icons.Material.Rounded.Save">@L["Common.Save"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter, EditorRequired] public Guid ProgramId { get; set; }
+
+    /// <summary>The customer's row when opened from it; null lets the admin pick the customer.</summary>
+    [Parameter] public LoyaltyStandingDto? Standing { get; set; }
+
+    private LookupDto? _customer;
+    private bool _credit = true;
+    private int _points = 1;
+    private string? _reason;
+    private bool _saving;
+
+    private Guid? CustomerId => Standing?.CustomerId ?? _customer?.Id;
+
+    private bool CanSave => CustomerId is not null && _points > 0 && !string.IsNullOrWhiteSpace(_reason);
+
+    private string ReasonPlaceholder => _credit ? L["Loyalty.CreditPlaceholder"] : L["Loyalty.DebitPlaceholder"];
+
+    private async Task<IEnumerable<LookupDto>> SearchCustomersAsync(string? term, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Customers.LookupAsync(term, cancellationToken);
+        }
+        catch (ApiException)
+        {
+            return [];
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var request = new AdjustLoyaltyPointsRequest
+        {
+            CustomerId = CustomerId,
+            Points = _credit ? _points : -_points,
+            Reason = _reason?.Trim() ?? string.Empty
+        };
+
+        _saving = true;
+        if (await Ui.RunAsync(() => Loyalty.AdjustAsync(ProgramId, request), L["Loyalty.AdjustSaved"]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

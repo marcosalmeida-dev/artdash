@@ -1,6 +1,8 @@
-using System.Globalization;
+﻿using System.Globalization;
 using ArtDash.Application.Common.Behaviors;
 using ArtDash.Application.Common.Events;
+using ArtDash.Application.Features.Geocoding;
+using ArtDash.Application.Features.Tracking;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -24,6 +26,12 @@ public static class DependencyInjection
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.TryAddSingleton(TimeProvider.System);
+
+        // Last known position of the tracked vehicles, per tenant (in memory, shared by every request).
+        services.AddSingleton<TrackerFleetCache>();
+
+        // Addresses the geocoder could not find, so the background worker does not retry them every round.
+        services.AddSingleton<GeocodingMemory>();
 
         RegisterHandlers(services, assembly);
 

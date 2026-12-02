@@ -1,11 +1,18 @@
-@page "/admin/veiculos"
+﻿@page "/admin/veiculos"
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject FleetApi Fleet
+@inject RoutingApi Routing
+@inject StoreState Store
+@inject AuthSession Session
 @inject IDialogService Dialogs
 @inject UiActions Ui
 
-<div class="ad-page ad-page--narrow">
-    <PageHeader Title="@L["Vehicles.Title"]" Subtitle="@L["Vehicles.Subtitle"]" Icon="@Icons.Material.Rounded.DirectionsCar">
+@*
+    The fleet and its routes: every vehicle's coverage area on the map, its driver at the wheel, how many orders
+    it carries, and the breakdown flow (move its runs and orders to another vehicle, take it out of service).
+*@
+<div class="ad-page ad-page--wide">
+    <PageHeader Title="@L["Vehicles.Title"]" Subtitle="@L["Vehicles.Subtitle"]" Icon="@Icons.Material.Rounded.LocalShipping">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add"
                    OnClick="@(() => EditAsync(null))">@L["Vehicles.New"]</MudButton>
     </PageHeader>
@@ -16,57 +23,181 @@
     }
     else if (_vehicles.Count == 0)
     {
-        <EmptyState Icon="@Icons.Material.Rounded.DirectionsCar" Title="@L["Vehicles.None"]" Text="@L["Vehicles.NoneHint"]">
+        <EmptyState Icon="@Icons.Material.Rounded.LocalShipping" Title="@L["Vehicles.None"]" Text="@L["Vehicles.NoneHint"]">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Add"
                        OnClick="@(() => EditAsync(null))">@L["Vehicles.New"]</MudButton>
         </EmptyState>
     }
     else
     {
-        <section class="ad-card ad-card--flush">
-            <div class="ad-rows">
-                @foreach (var vehicle in _vehicles)
-                {
-                    <div class="ad-row @(vehicle.IsActive ? null : "ad-row--muted")">
-                        <span class="ad-row__icon"><MudIcon Icon="@StatusStyles.Icon(vehicle.Type)" /></span>
-                        <span class="ad-row__main">
-                            <strong class="ad-plate">@FormatPlate(vehicle.Plate)</strong>
-                            <span class="ad-muted ad-small">@Summary(vehicle)</span>
-                            @if (!string.IsNullOrWhiteSpace(vehicle.Notes))
-                            {
-                                <span class="ad-muted ad-small">@vehicle.Notes</span>
-                            }
-                        </span>
-                        <span class="ad-row__side">
-                            @if (!vehicle.IsActive)
-                            {
-                                <StatusChip Text="@L["Common.Inactive"]" />
-                            }
-                            <MudIconButton Icon="@Icons.Material.Rounded.Edit" Size="Size.Small" aria-label="@L["Common.Edit"]"
-                                           OnClick="@(() => EditAsync(vehicle))" />
-                            <MudIconButton Icon="@Icons.Material.Rounded.Delete" Size="Size.Small" Color="Color.Error" aria-label="@L["Common.Delete"]"
-                                           OnClick="@(() => DeleteAsync(vehicle))" />
-                        </span>
-                    </div>
-                }
-            </div>
-        </section>
+        <div class="ad-split ad-split--map">
+            <section class="ad-card ad-card--flush">
+                <LeafletMap Areas="_areas" FitAreas="true" Markers="_storeMarker" Height="calc(100vh - 260px)" Zoom="11"
+                            CenterLatitude="@Store.Info.Address?.Latitude" CenterLongitude="@Store.Info.Address?.Longitude" />
+                <div class="ad-pad ad-small ad-route-legend">
+                    @foreach (var vehicle in _vehicles.Where(v => v.IsActive))
+                    {
+                        <button type="button" class="@LegendClass(vehicle)" @onclick="@(() => Select(vehicle))">
+                            <span class="ad-route-dot" style="@DotStyle(vehicle)"></span>@FleetText.Vehicle(L, vehicle)
+                        </button>
+                    }
+                </div>
+            </section>
+
+            <aside class="ad-card ad-card--flush ad-scroll">
+                <div class="ad-rows">
+                    @foreach (var vehicle in _vehicles)
+                    {
+                        <div class="@RowClass(vehicle)" @onclick="@(() => Select(vehicle))">
+                            <span class="ad-row__icon ad-route-icon" style="@IconStyle(vehicle)"><MudIcon Icon="@StatusStyles.Icon(vehicle.Type)" /></span>
+                            <span class="ad-row__main">
+                                <strong>@FleetText.Vehicle(L, vehicle)</strong>
+                                <span class="ad-muted ad-small">@Summary(vehicle)</span>
+                                <span class="ad-small">
+                                    <MudIcon Icon="@Icons.Material.Rounded.Badge" Size="Size.Small" Class="ad-inline-icon" />
+                                    @if (vehicle.DriverName is { } driver)
+                                    {
+                                        <span>@driver</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="ad-muted">@L["Vehicles.NoDriver"]</span>
+                                    }
+                                    <button type="button" class="ad-link ad-link--button" @onclick="@(() => MoveDriverAsync(vehicle))" @onclick:stopPropagation="true">
+                                        @L["Vehicles.ChangeDriver"]
+                                    </button>
+                                </span>
+                                <span class="ad-small @(vehicle.HasCoverage || vehicle.IsReserve ? "ad-muted" : "ad-text-warning")">@Coverage(vehicle)</span>
+                                @if (vehicle.OutOfServiceSince is { } since)
+                                {
+                                    <span class="ad-small ad-text-error">@L["Vehicles.OutOfServiceSince", Fmt.DateAndTime(Store.ToLocal(since)), vehicle.OutOfServiceReason ?? "—"]</span>
+                                }
+                                <span class="ad-chips ad-vehicle-chips" @onclick:stopPropagation="true">
+                                    @if (vehicle.IsReserve)
+                                    {
+                                        <StatusChip Text="@L["Vehicles.Reserve"]" Color="Color.Secondary" Icon="@Icons.Material.Rounded.SwapHoriz" />
+                                    }
+                                    @if (!vehicle.IsActive)
+                                    {
+                                        <StatusChip Text="@L["Common.Inactive"]" />
+                                    }
+                                    else if (!vehicle.IsInService)
+                                    {
+                                        <StatusChip Text="@L["Vehicles.OutOfService"]" Color="Color.Error" Icon="@Icons.Material.Rounded.CarCrash" />
+                                    }
+                                    @if (vehicle.ActiveDeliveryId is { } runId)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Href="@($"/admin/entregas/{runId}")" Icon="@Icons.Material.Rounded.Route"
+                                                 Color="@(vehicle.ActiveDeliveryStatus == DeliveryStatus.InProgress ? Color.Primary : Color.Default)">
+                                            @vehicle.ActiveDeliveryNumber
+                                        </MudChip>
+                                    }
+                                    @if (vehicle.OpenOrders > 0)
+                                    {
+                                        <StatusChip Text="@L["Vehicles.OpenOrders", vehicle.OpenOrders]" Icon="@Icons.Material.Rounded.Inventory2" />
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(vehicle.TrackerId))
+                                    {
+                                        <StatusChip Text="@L["Vehicles.TrackerLinked", vehicle.TrackerId]" Icon="@Icons.Material.Rounded.SatelliteAlt" />
+                                    }
+                                </span>
+                            </span>
+                            <span class="ad-row__side" @onclick:stopPropagation="true">
+                                <MudMenu Icon="@Icons.Material.Rounded.MoreVert" Size="Size.Small" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                                         PopoverClass="ad-menu-popover" AriaLabel="@L["Vehicles.Actions"]">
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.Edit" OnClick="@(() => EditAsync(vehicle))">@L["Common.Edit"]</MudMenuItem>
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.Badge" OnClick="@(() => MoveDriverAsync(vehicle))">@L["Vehicles.ChangeDriver"]</MudMenuItem>
+                                    @if (vehicle.IsInService)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Rounded.CarCrash" IconColor="Color.Error" OnClick="@(() => ReplaceAsync(vehicle))">@L["Vehicles.Breakdown"]</MudMenuItem>
+                                    }
+                                    else if (vehicle.IsActive)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Rounded.Build" OnClick="@(() => ReturnToServiceAsync(vehicle))">@L["Vehicles.ReturnToService"]</MudMenuItem>
+                                        @if (vehicle.OpenOrders > 0 || vehicle.ActiveDeliveryId is not null)
+                                        {
+                                            <MudMenuItem Icon="@Icons.Material.Rounded.SwapHoriz" OnClick="@(() => ReplaceAsync(vehicle))">@L["Vehicles.TransferLoad"]</MudMenuItem>
+                                        }
+                                    }
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.Delete" IconColor="Color.Error" OnClick="@(() => DeleteAsync(vehicle))">@L["Common.Delete"]</MudMenuItem>
+                                </MudMenu>
+                            </span>
+                        </div>
+                    }
+                </div>
+
+                <AuthorizeView Roles="@AppRoles.Admin">
+                    @if (_settings is not null)
+                    {
+                        <div class="ad-pad ad-routing-settings">
+                            <h3 class="ad-section-title">@L["Routing.SettingsTitle"]</h3>
+                            <MudSwitch T="bool" @bind-Value="_settings.AutoAssignOrders" Color="Color.Primary" Label="@L["Routing.AutoAssign"]" />
+                            <MudNumericField T="double" @bind-Value="_settings.TieToleranceKm" Label="@L["Routing.TieTolerance"]"
+                                             HelperText="@L["Routing.TieToleranceHint"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                             Min="0" Max="50" Step="0.5" Format="0.##" Culture="@Fmt.Culture" Adornment="Adornment.End" AdornmentText="km" />
+                            <div class="ad-actions mt-2">
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Rounded.Save"
+                                           Disabled="_busy" OnClick="SaveSettingsAsync">@L["Common.Save"]</MudButton>
+                                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Rounded.AltRoute"
+                                           Disabled="_busy" OnClick="RedistributeAsync">@L["Routing.Redistribute"]</MudButton>
+                            </div>
+                        </div>
+                    }
+                </AuthorizeView>
+            </aside>
+        </div>
     }
 </div>
 
 @code {
     private IReadOnlyList<VehicleDto>? _vehicles;
+    private IReadOnlyList<MapArea> _areas = [];
+    private IReadOnlyList<MapMarker> _storeMarker = [];
+    private RoutingSettingsDto? _settings;
+    private Guid? _selectedId;
+    private bool _busy;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        if (Store.Info.Address is { HasCoordinates: true } store)
+        {
+            _storeMarker = [new MapMarker("store", store.Latitude!.Value, store.Longitude!.Value, MapMarkerKinds.Store, null, Store.Info.Name)];
+        }
 
-    private async Task LoadAsync() =>
+        await LoadAsync();
+        if (Session.Principal.IsAdmin())
+        {
+            _settings = await Ui.LoadAsync(() => Routing.GetSettingsAsync());
+        }
+    }
+
+    private async Task LoadAsync()
+    {
         _vehicles = await Ui.LoadAsync(() => Fleet.GetVehiclesAsync()) ?? _vehicles ?? [];
+        BuildAreas();
+    }
 
-    /// <summary>"Van · Fiat Ducato · até 1.500 kg".</summary>
+    private void BuildAreas() =>
+        _areas = (_vehicles ?? [])
+            .Where(v => v.IsActive)
+            .Select(v => FleetText.Area(v, L, v.Id == _selectedId))
+            .Where(a => a is not null)
+            .Select(a => a!)
+            .ToList();
+
+    private void Select(VehicleDto vehicle)
+    {
+        _selectedId = _selectedId == vehicle.Id ? null : vehicle.Id;
+        BuildAreas();
+    }
+
+    // ------------------------------------------------------------ texts and styles
+
+    /// <summary>"Caminhão · VW Delivery 9.170 · até 5.000 kg".</summary>
     private string Summary(VehicleDto vehicle)
     {
         var parts = new List<string> { L.Enum(vehicle.Type) };
-        if (!string.IsNullOrWhiteSpace(vehicle.Model))
+        if (!string.IsNullOrWhiteSpace(vehicle.Name) && !string.IsNullOrWhiteSpace(vehicle.Model))
         {
             parts.Add(vehicle.Model);
         }
@@ -79,15 +210,95 @@
         return string.Join(" · ", parts);
     }
 
-    /// <summary>"ABC1D23" is shown as "ABC-1D23".</summary>
-    private static string FormatPlate(string plate) => plate.Length == 7 ? $"{plate[..3]}-{plate[3..]}" : plate;
+    /// <summary>"Área no mapa · 3 bairros/cidades · 1 faixa de CEP".</summary>
+    private string Coverage(VehicleDto vehicle)
+    {
+        var parts = new List<string>();
+        if (vehicle.CoverageArea.Count >= 3)
+        {
+            parts.Add(L["Vehicles.CoverageArea"]);
+        }
+
+        if (vehicle.CoverageDistricts.Count > 0)
+        {
+            parts.Add(vehicle.CoverageDistricts.Count <= 3
+                ? string.Join(", ", vehicle.CoverageDistricts)
+                : L["Vehicles.CoverageDistricts", vehicle.CoverageDistricts.Count]);
+        }
+
+        if (vehicle.CoverageZipRanges.Count > 0)
+        {
+            parts.Add(L["Vehicles.CoverageZipRanges", vehicle.CoverageZipRanges.Count]);
+        }
+
+        if (parts.Count == 0)
+        {
+            return vehicle.IsReserve ? L["Vehicles.ReserveNoArea"] : L["Vehicles.NoCoverage"];
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private string RowClass(VehicleDto vehicle)
+    {
+        var classes = "ad-row ad-row--select ad-row--top";
+        if (!vehicle.IsActive)
+        {
+            classes += " ad-row--muted";
+        }
+
+        return vehicle.Id == _selectedId ? classes + " is-selected" : classes;
+    }
+
+    private string LegendClass(VehicleDto vehicle) =>
+        vehicle.Id == _selectedId ? "ad-route-legend__item is-selected" : "ad-route-legend__item";
+
+    private static string DotStyle(VehicleDto vehicle) => $"background:{FleetText.Color(vehicle.Color, vehicle.Id)}";
+
+    private static string IconStyle(VehicleDto vehicle) => $"color:{FleetText.Color(vehicle.Color, vehicle.Id)}";
+
+    // ------------------------------------------------------------ actions
 
     private async Task EditAsync(VehicleDto? vehicle)
     {
-        var parameters = new DialogParameters<VehicleDialog> { { x => x.Vehicle, vehicle } };
+        var parameters = new DialogParameters<VehicleDialog>
+        {
+            { x => x.Vehicle, vehicle },
+            { x => x.AllVehicles, _vehicles ?? [] }
+        };
         var title = vehicle is null ? L["Vehicles.New"] : L["Vehicles.Edit"];
-        var dialog = await Dialogs.ShowAsync<VehicleDialog>(title, parameters, DialogServiceExtensions.Form());
+        var dialog = await Dialogs.ShowAsync<VehicleDialog>(title, parameters, DialogServiceExtensions.Form(MaxWidth.Medium));
         if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task MoveDriverAsync(VehicleDto vehicle)
+    {
+        var parameters = new DialogParameters<MoveDriverDialog> { { x => x.Vehicle, vehicle } };
+        var dialog = await Dialogs.ShowAsync<MoveDriverDialog>(L["MoveDriver.TitleVehicle", FleetText.Vehicle(L, vehicle)], parameters,
+            DialogServiceExtensions.Form());
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task ReplaceAsync(VehicleDto vehicle)
+    {
+        var parameters = new DialogParameters<VehicleTransferDialog> { { x => x.VehicleId, vehicle.Id } };
+        var dialog = await Dialogs.ShowAsync<VehicleTransferDialog>(L["Transfer.Title", FleetText.Vehicle(L, vehicle)], parameters,
+            DialogServiceExtensions.Form(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task ReturnToServiceAsync(VehicleDto vehicle)
+    {
+        if (await Ui.RunAsync(() => Fleet.ReturnToServiceAsync(vehicle.Id), L["Vehicles.BackInService", FleetText.Plate(vehicle.Plate)]))
         {
             await LoadAsync();
         }
@@ -96,12 +307,38 @@
     private async Task DeleteAsync(VehicleDto vehicle)
     {
         var confirmed = await Dialogs.ConfirmAsync(
-            L["Vehicles.DeleteTitle"], L["Vehicles.DeleteConfirm", FormatPlate(vehicle.Plate)], L["Common.Delete"], L["Common.Cancel"],
+            L["Vehicles.DeleteTitle"], L["Vehicles.DeleteConfirm", FleetText.Plate(vehicle.Plate)], L["Common.Delete"], L["Common.Cancel"],
             Color.Error, Icons.Material.Rounded.DeleteForever);
 
         if (confirmed && await Ui.RunAsync(() => Fleet.DeleteVehicleAsync(vehicle.Id), L["Vehicles.Deleted"]))
         {
             await LoadAsync();
         }
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        if (_settings is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        await Ui.RunAsync(() => Routing.UpdateSettingsAsync(_settings), L["Routing.SettingsSaved"]);
+        _busy = false;
+    }
+
+    /// <summary>Recomputes the automatic choices of every order still waiting (manual ones stay).</summary>
+    private async Task RedistributeAsync()
+    {
+        _busy = true;
+        DistributeOrdersResultDto? result = null;
+        if (await Ui.RunAsync(async () => result = await Routing.DistributeAsync(reassign: true)) && result is not null)
+        {
+            Ui.Info(L["Routing.Distributed", result.Assigned, result.Unchanged, result.WithoutRoute]);
+            await LoadAsync();
+        }
+
+        _busy = false;
     }
 }

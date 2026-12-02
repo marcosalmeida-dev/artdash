@@ -1,4 +1,5 @@
-using ArtDash.Application.Features.Deliveries;
+﻿using ArtDash.Application.Features.Deliveries;
+using ArtDash.Application.Features.Tracking;
 using ArtDash.Shared.Contracts.Deliveries;
 
 namespace ArtDash.UI.Controllers;
@@ -29,6 +30,36 @@ public sealed class VehiclesController(ISender sender) : ApiControllerBase
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         await sender.Send(new DeleteVehicleCommand(id), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Moves a driver to a vehicle (or to none); the vehicle's driver swaps places with them.</summary>
+    [HttpPost("assign-driver")]
+    public async Task<IActionResult> AssignDriver(AssignDriverRequest request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new AssignDriverCommand(request), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>What the vehicle carries and who could take over (breakdown).</summary>
+    /// <summary>A coverage area learned from the vehicle's tracker history (nothing is saved).</summary>
+    [HttpGet("{id:guid}/coverage-from-tracker")]
+    public Task<CoverageSuggestionDto> CoverageFromTracker(Guid id, [FromQuery] int days = SuggestTrackerCoverageQuery.DefaultDays, CancellationToken cancellationToken = default) =>
+        sender.Send(new SuggestTrackerCoverageQuery(id, days), cancellationToken);
+
+    [HttpGet("{id:guid}/transfer-plan")]
+    public Task<VehicleTransferPlanDto> TransferPlan(Guid id, CancellationToken cancellationToken) =>
+        sender.Send(new GetVehicleTransferPlanQuery(id), cancellationToken);
+
+    /// <summary>Breakdown: moves the runs and orders of the vehicle and takes it out of service.</summary>
+    [HttpPost("{id:guid}/replace")]
+    public Task<ReplaceVehicleResultDto> Replace(Guid id, ReplaceVehicleRequest request, CancellationToken cancellationToken) =>
+        sender.Send(new ReplaceVehicleCommand(id, request), cancellationToken);
+
+    [HttpPost("{id:guid}/return-to-service")]
+    public async Task<IActionResult> ReturnToService(Guid id, CancellationToken cancellationToken)
+    {
+        await sender.Send(new ReturnVehicleToServiceCommand(id), cancellationToken);
         return NoContent();
     }
 }
@@ -76,6 +107,21 @@ public sealed class DeliveriesController(ISender sender) : ApiControllerBase
     public async Task<IActionResult> Cancel(Guid id, CancelDeliveryRequest request, CancellationToken cancellationToken)
     {
         await sender.Send(new CancelDeliveryCommand(id, request.Reason), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Another vehicle takes over the run (breakdown); stops, trail and driver stay.</summary>
+    [HttpPost("{id:guid}/vehicle")]
+    public async Task<IActionResult> ChangeVehicle(Guid id, ChangeDeliveryVehicleRequest request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new ChangeDeliveryVehicleCommand(id, request), cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("{id:guid}/driver")]
+    public async Task<IActionResult> ChangeDriver(Guid id, ChangeDeliveryDriverRequest request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new ChangeDeliveryDriverCommand(id, request), cancellationToken);
         return NoContent();
     }
 }

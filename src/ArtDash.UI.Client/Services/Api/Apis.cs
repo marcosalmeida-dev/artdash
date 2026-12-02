@@ -4,10 +4,12 @@ using ArtDash.Shared.Contracts.Catalog;
 using ArtDash.Shared.Contracts.Customers;
 using ArtDash.Shared.Contracts.Dashboard;
 using ArtDash.Shared.Contracts.Deliveries;
+using ArtDash.Shared.Contracts.Loyalty;
 using ArtDash.Shared.Contracts.Orders;
 using ArtDash.Shared.Contracts.Payments;
 using ArtDash.Shared.Contracts.Reports;
 using ArtDash.Shared.Contracts.Settings;
+using ArtDash.Shared.Contracts.Tracking;
 using ArtDash.Shared.Contracts.Users;
 
 namespace ArtDash.UI.Client.Services.Api;
@@ -44,6 +46,13 @@ public sealed class SettingsApi(ApiClient api)
     public Task<PaymentSettingsDto> GetPaymentsAsync() => api.GetAsync<PaymentSettingsDto>($"{ApiRoutes.Settings}/payments");
 
     public Task UpdatePaymentsAsync(PaymentSettingsDto request) => api.PutAsync($"{ApiRoutes.Settings}/payments", request);
+
+    public Task<TrackerSettingsDto> GetTrackerAsync() => api.GetAsync<TrackerSettingsDto>($"{ApiRoutes.Settings}/tracker");
+
+    public Task UpdateTrackerAsync(TrackerSettingsDto request) => api.PutAsync($"{ApiRoutes.Settings}/tracker", request);
+
+    public Task<TrackerConnectionTestDto> TestTrackerAsync(TrackerSettingsDto request) =>
+        api.PostAsync<TrackerConnectionTestDto>($"{ApiRoutes.Settings}/tracker/test", request);
 }
 
 public sealed class AccountApi(ApiClient api)
@@ -126,6 +135,9 @@ public sealed class OrdersApi(ApiClient api)
     public Task<PlaceOrderResultDto> PlaceAsync(PlaceOrderRequest request) =>
         api.PostAsync<PlaceOrderResultDto>(ApiRoutes.Orders, request);
 
+    /// <summary>Corrects the delivery address or only its pin.</summary>
+    public Task UpdateAddressAsync(Guid id, AddressDto address) => api.PutAsync($"{ApiRoutes.Orders}/{id}/address", address);
+
     public Task ChangeStatusAsync(Guid id, OrderStatus status, string? note = null) =>
         api.PostAsync($"{ApiRoutes.Orders}/{id}/status", new ChangeOrderStatusRequest { Status = status, Note = note });
 
@@ -134,6 +146,15 @@ public sealed class OrdersApi(ApiClient api)
 
     public Task RegisterPaymentAsync(Guid id, RegisterPaymentRequest request) =>
         api.PostAsync($"{ApiRoutes.Orders}/{id}/payments", request);
+
+    /// <summary>Records the delivery (on a run in progress, closes the order's stop).</summary>
+    public Task MarkDeliveredAsync(Guid id, MarkOrderDeliveredRequest request) =>
+        api.PostAsync($"{ApiRoutes.Orders}/{id}/deliver", request);
+
+    public Task RescheduleAsync(Guid id, DateOnly date) =>
+        api.PutAsync($"{ApiRoutes.Orders}/{id}/schedule", new RescheduleOrderRequest { ScheduledDate = date });
+
+    public Task RemoveFromRunAsync(Guid id) => api.PostAsync($"{ApiRoutes.Orders}/{id}/remove-from-run");
 }
 
 /// <summary>The signed-in customer's own data (storefront).</summary>
@@ -152,6 +173,34 @@ public sealed class MeApi(ApiClient api)
         api.PostAsync<PlaceOrderResultDto>($"{ApiRoutes.Me}/orders", request);
 
     public Task CancelOrderAsync(Guid id) => api.PostAsync($"{ApiRoutes.Me}/orders/{id}/cancel");
+
+    /// <summary>The loyalty programs running today, with the customer's points.</summary>
+    public Task<IReadOnlyList<MyLoyaltyProgramDto>> GetLoyaltyAsync(CancellationToken cancellationToken = default) =>
+        api.GetAsync<IReadOnlyList<MyLoyaltyProgramDto>>($"{ApiRoutes.Me}/loyalty", cancellationToken);
+}
+
+/// <summary>Loyalty (points) programs: admin only.</summary>
+public sealed class LoyaltyApi(ApiClient api)
+{
+    public Task<IReadOnlyList<LoyaltyProgramDto>> GetProgramsAsync() =>
+        api.GetAsync<IReadOnlyList<LoyaltyProgramDto>>(ApiRoutes.Loyalty);
+
+    public Task<LoyaltyProgramDto> GetProgramAsync(Guid id) => api.GetAsync<LoyaltyProgramDto>($"{ApiRoutes.Loyalty}/{id}");
+
+    public Task<Guid> CreateProgramAsync(SaveLoyaltyProgramRequest request) => api.PostAsync<Guid>(ApiRoutes.Loyalty, request);
+
+    public Task UpdateProgramAsync(Guid id, SaveLoyaltyProgramRequest request) => api.PutAsync($"{ApiRoutes.Loyalty}/{id}", request);
+
+    public Task DeleteProgramAsync(Guid id) => api.DeleteAsync($"{ApiRoutes.Loyalty}/{id}");
+
+    public Task<IReadOnlyList<LoyaltyStandingDto>> GetStandingsAsync(Guid id) =>
+        api.GetAsync<IReadOnlyList<LoyaltyStandingDto>>($"{ApiRoutes.Loyalty}/{id}/standings");
+
+    public Task<IReadOnlyList<LoyaltyAdjustmentDto>> GetAdjustmentsAsync(Guid id) =>
+        api.GetAsync<IReadOnlyList<LoyaltyAdjustmentDto>>($"{ApiRoutes.Loyalty}/{id}/adjustments");
+
+    /// <summary>Credits (positive) or redeems (negative) a customer's points.</summary>
+    public Task AdjustAsync(Guid id, AdjustLoyaltyPointsRequest request) => api.PostAsync($"{ApiRoutes.Loyalty}/{id}/adjustments", request);
 }
 
 public sealed class PaymentsApi(ApiClient api)
@@ -182,6 +231,52 @@ public sealed class FleetApi(ApiClient api)
 
     public Task<IReadOnlyList<DriverDto>> GetDriversAsync(bool onlyActive = false) =>
         api.GetAsync<IReadOnlyList<DriverDto>>(ApiQuery.Build(ApiRoutes.Drivers, ("onlyActive", onlyActive)));
+
+    /// <summary>Moves a driver to a vehicle (null: to none); the vehicle's driver swaps places with them.</summary>
+    public Task AssignDriverAsync(Guid driverId, Guid? vehicleId) =>
+        api.PostAsync($"{ApiRoutes.Vehicles}/assign-driver", new AssignDriverRequest { DriverId = driverId, VehicleId = vehicleId });
+
+    public Task<VehicleTransferPlanDto> GetTransferPlanAsync(Guid vehicleId) =>
+        api.GetAsync<VehicleTransferPlanDto>($"{ApiRoutes.Vehicles}/{vehicleId}/transfer-plan");
+
+    public Task<ReplaceVehicleResultDto> ReplaceAsync(Guid vehicleId, ReplaceVehicleRequest request) =>
+        api.PostAsync<ReplaceVehicleResultDto>($"{ApiRoutes.Vehicles}/{vehicleId}/replace", request);
+
+    public Task ReturnToServiceAsync(Guid vehicleId) => api.PostAsync($"{ApiRoutes.Vehicles}/{vehicleId}/return-to-service");
+
+    /// <summary>A coverage area learned from the tracker history (nothing is saved; may still be missing days).</summary>
+    public Task<CoverageSuggestionDto> SuggestCoverageAsync(Guid vehicleId, int days) =>
+        api.GetAsync<CoverageSuggestionDto>(ApiQuery.Build($"{ApiRoutes.Vehicles}/{vehicleId}/coverage-from-tracker", ("days", days)));
+}
+
+/// <summary>Vehicle routes: automatic assignment, per-order choice, stop sequence.</summary>
+public sealed class RoutingApi(ApiClient api)
+{
+    public Task<RoutingSettingsDto> GetSettingsAsync() => api.GetAsync<RoutingSettingsDto>($"{ApiRoutes.Routing}/settings");
+
+    public Task UpdateSettingsAsync(RoutingSettingsDto request) => api.PutAsync($"{ApiRoutes.Routing}/settings", request);
+
+    public Task<DistributeOrdersResultDto> DistributeAsync(bool reassign) =>
+        api.PostAsync<DistributeOrdersResultDto>($"{ApiRoutes.Routing}/distribute", new DistributeOrdersRequest { Reassign = reassign });
+
+    public Task<OrderRouteOptionsDto> GetOrderOptionsAsync(Guid orderId) =>
+        api.GetAsync<OrderRouteOptionsDto>($"{ApiRoutes.Routing}/orders/{orderId}/options");
+
+    public Task AssignOrderVehicleAsync(Guid orderId, Guid? vehicleId, bool automatic = false) =>
+        api.PutAsync($"{ApiRoutes.Routing}/orders/{orderId}/vehicle", new AssignOrderVehicleRequest { VehicleId = vehicleId, Automatic = automatic });
+
+    public Task<SequenceSuggestionDto> SuggestSequenceAsync(IReadOnlyList<Guid> orderIds) =>
+        api.PostAsync<SequenceSuggestionDto>($"{ApiRoutes.Routing}/sequence", new SequenceRequest { OrderIds = [.. orderIds] });
+}
+
+/// <summary>Map positions of addresses (server-side geocoding, the same the background worker uses).</summary>
+public sealed class GeocodingApi(ApiClient api)
+{
+    /// <summary>Null when the address was not found with confidence.</summary>
+    public Task<GeocodeResultDto?> FindAsync(AddressDto address) =>
+        api.FindAsync<GeocodeResultDto>(ApiQuery.Build(ApiRoutes.Geocoding,
+            ("zipCode", address.ZipCode), ("street", address.Street), ("number", address.Number),
+            ("district", address.District), ("city", address.City), ("state", address.State)));
 }
 
 public sealed class DeliveriesApi(ApiClient api)
@@ -203,6 +298,23 @@ public sealed class DeliveriesApi(ApiClient api)
 
     public Task CancelAsync(Guid id, string reason) =>
         api.PostAsync($"{ApiRoutes.Deliveries}/{id}/cancel", new CancelDeliveryRequest { Reason = reason });
+
+    public Task ChangeVehicleAsync(Guid id, Guid vehicleId, string? reason) =>
+        api.PostAsync($"{ApiRoutes.Deliveries}/{id}/vehicle", new ChangeDeliveryVehicleRequest { VehicleId = vehicleId, Reason = reason });
+
+    public Task ChangeDriverAsync(Guid id, Guid driverId) =>
+        api.PostAsync($"{ApiRoutes.Deliveries}/{id}/driver", new ChangeDeliveryDriverRequest { DriverId = driverId });
+}
+
+/// <summary>The vehicle tracker (BMS) fleet, independent of delivery runs.</summary>
+public sealed class TrackerApi(ApiClient api)
+{
+    public Task<TrackerFleetDto> GetFleetAsync(CancellationToken cancellationToken = default) =>
+        api.GetAsync<TrackerFleetDto>($"{ApiRoutes.Tracker}/fleet", cancellationToken);
+
+    public Task<IReadOnlyList<TrailPointDto>> GetTrailAsync(string trackerId, DateTime? date = null) =>
+        api.GetAsync<IReadOnlyList<TrailPointDto>>(ApiQuery.Build(
+            $"{ApiRoutes.Tracker}/vehicles/{Uri.EscapeDataString(trackerId)}/trail", ("date", date)));
 }
 
 /// <summary>The driver app.</summary>

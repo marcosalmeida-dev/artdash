@@ -1,0 +1,221 @@
+﻿@inject LoyaltyApi Loyalty
+@inject CatalogApi Catalog
+@inject StoreState Store
+@inject UiActions Ui
+
+@* Creates or edits a loyalty program: how points are earned (R$ spent or quantity of chosen products), the
+   validity window and an optional reward goal shown to customers. *@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="8">
+                <MudTextField T="string" @bind-Value="_request.Name" Label="@L["Loyalty.Name"]" Placeholder="@L["Loyalty.NamePlaceholder"]"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" RequiredError="@L["Validation.Required"]"
+                              MaxLength="100" AutoFocus="true" />
+            </MudItem>
+            <MudItem xs="12" sm="4" Class="d-flex align-center">
+                <MudSwitch T="bool" @bind-Value="_request.IsActive" Color="Color.Primary" Label="@L["Loyalty.Active"]" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField T="string" @bind-Value="_request.Description" Label="@L["Loyalty.Description"]"
+                              HelperText="@L["Loyalty.DescriptionHint"]" Variant="Variant.Outlined" Lines="2" MaxLength="1000" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <h3 class="ad-section-title">@L["Loyalty.HowToEarn"]</h3>
+                <div class="ad-options">
+                    @foreach (var rule in Enum.GetValues<LoyaltyRuleType>())
+                    {
+                        <button type="button" class="ad-option @(_request.RuleType == rule ? "is-selected" : null)" @onclick="@(() => SelectRule(rule))">
+                            <span class="ad-option__icon"><MudIcon Icon="@RuleIcon(rule)" /></span>
+                            <span class="ad-option__text">
+                                <span class="ad-option__title">@L.Enum(rule)</span>
+                                <span class="ad-option__hint">@L[$"Loyalty.RuleHint.{rule}"]</span>
+                            </span>
+                            <MudIcon Icon="@(_request.RuleType == rule ? Icons.Material.Rounded.RadioButtonChecked : Icons.Material.Rounded.RadioButtonUnchecked)"
+                                     Class="ad-option__check" Size="Size.Small" />
+                        </button>
+                    }
+                </div>
+            </MudItem>
+
+            <MudItem xs="12" sm="6">
+                @if (_request.RuleType == LoyaltyRuleType.Spending)
+                {
+                    <MudNumericField T="decimal" @bind-Value="_request.Step" Label="@L["Loyalty.StepSpending"]" Variant="Variant.Outlined"
+                                     Margin="Margin.Dense" Min="0m" Format="N2" Culture="@Fmt.Culture"
+                                     Adornment="Adornment.Start" AdornmentText="R$" />
+                }
+                else
+                {
+                    <MudNumericField T="decimal" @bind-Value="_request.Step" Label="@L["Loyalty.StepQuantity"]" HelperText="@L["Loyalty.StepQuantityHint"]"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Min="0m" Format="0.###" Culture="@Fmt.Culture" />
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="int" @bind-Value="_request.PointsPerStep" Label="@L["Loyalty.PointsPerStep"]" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="1" Max="100000" Adornment="Adornment.End" AdornmentText="@L["Loyalty.PointsUnit"]" />
+            </MudItem>
+            @if (_request.Step > 0 && _request.PointsPerStep > 0)
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Icon="@Icons.Material.Rounded.Loyalty">
+                        @LoyaltyText.Rule(L, _request.RuleType, _request.Step, _request.PointsPerStep)
+                    </MudAlert>
+                </MudItem>
+            }
+
+            @if (_request.RuleType == LoyaltyRuleType.ProductQuantity)
+            {
+                <MudItem xs="12">
+                    <MudAutocomplete T="ProductDto" Value="_productSearch" ValueChanged="AddProduct" SearchFunc="SearchProductsAsync"
+                                     ToStringFunc="@(p => p?.Name)" Label="@L["Loyalty.AddProduct"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     DebounceInterval="250" ResetValueOnEmptyText="true" Clearable="true" AdornmentIcon="@Icons.Material.Rounded.Search">
+                        <ItemTemplate Context="item">
+                            <div class="d-flex justify-space-between gap-3">
+                                <span>@item.Name</span>
+                                <span class="ad-muted">@L.Enum(item.Unit)</span>
+                            </div>
+                        </ItemTemplate>
+                    </MudAutocomplete>
+                    @if (_products.Count == 0)
+                    {
+                        <p class="ad-muted ad-small mt-1">@L["Loyalty.NoProducts"]</p>
+                    }
+                    else
+                    {
+                        <div class="ad-chips mt-2">
+                            @foreach (var product in _products)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.Inventory2"
+                                         OnClose="@(_ => RemoveProduct(product))">@product.Name</MudChip>
+                            }
+                        </div>
+                    }
+                </MudItem>
+            }
+
+            <MudItem xs="12">
+                <h3 class="ad-section-title">@L["Loyalty.Window"]</h3>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_request.StartsOn" Label="@L["Loyalty.StartsOn"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy" Required="true" RequiredError="@L["Validation.Required"]" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_request.EndsOn" Label="@L["Loyalty.EndsOn"]" HelperText="@L["Loyalty.EndsOnHint"]"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Culture="@Fmt.Culture" DateFormat="dd/MM/yyyy"
+                               Clearable="true" MinDate="_request.StartsOn" />
+            </MudItem>
+
+            <MudItem xs="12">
+                <h3 class="ad-section-title">@L["Loyalty.Reward"]</h3>
+                <p class="ad-muted ad-small">@L["Loyalty.RewardHint"]</p>
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudNumericField T="int?" @bind-Value="_request.RewardPoints" Label="@L["Loyalty.RewardPoints"]" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="1" Clearable="true" Adornment="Adornment.End" AdornmentText="@L["Loyalty.PointsUnit"]" />
+            </MudItem>
+            <MudItem xs="12" sm="8">
+                <MudTextField T="string" @bind-Value="_request.RewardDescription" Label="@L["Loyalty.RewardDescription"]"
+                              Placeholder="@L["Loyalty.RewardPlaceholder"]" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="200" />
+            </MudItem>
+
+            @if (Program is not null)
+            {
+                <MudItem xs="12">
+                    <p class="ad-muted ad-small">@L["Loyalty.RecountWarning"]</p>
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="_saving" OnClick="SaveAsync"
+                   StartIcon="@Icons.Material.Rounded.Save">@L["Common.Save"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    /// <summary>The program being edited; null creates a new one.</summary>
+    [Parameter] public LoyaltyProgramDto? Program { get; set; }
+
+    private SaveLoyaltyProgramRequest _request = new();
+    private List<LookupDto> _products = [];
+    private ProductDto? _productSearch;
+    private bool _saving;
+
+    protected override void OnInitialized()
+    {
+        if (Program is null)
+        {
+            _request = new SaveLoyaltyProgramRequest { Step = 10m, PointsPerStep = 1, StartsOn = Store.Today };
+            return;
+        }
+
+        _request = SaveLoyaltyProgramRequest.From(Program);
+        _products = Program.Products.ToList();
+    }
+
+    private static string RuleIcon(LoyaltyRuleType rule) =>
+        rule == LoyaltyRuleType.Spending ? Icons.Material.Rounded.Payments : Icons.Material.Rounded.Inventory2;
+
+    private void SelectRule(LoyaltyRuleType rule)
+    {
+        if (_request.RuleType == rule)
+        {
+            return;
+        }
+
+        _request.RuleType = rule;
+
+        // The step means something else now (R$ or quantity): offer a sensible starting value.
+        _request.Step = rule == LoyaltyRuleType.Spending ? 10m : 1m;
+    }
+
+    private async Task<IEnumerable<ProductDto>> SearchProductsAsync(string? term, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var found = await Catalog.LookupProductsAsync(term, cancellationToken);
+            return found.Where(p => _products.All(selected => selected.Id != p.Id));
+        }
+        catch (ApiException)
+        {
+            return [];
+        }
+    }
+
+    private void AddProduct(ProductDto? product)
+    {
+        if (product is not null && _products.All(p => p.Id != product.Id))
+        {
+            _products.Add(new LookupDto(product.Id, product.Name));
+        }
+
+        // Clears the search box for the next product.
+        _productSearch = null;
+    }
+
+    private void RemoveProduct(LookupDto product) => _products.RemoveAll(p => p.Id == product.Id);
+
+    private async Task SaveAsync()
+    {
+        _request.ProductIds = _request.RuleType == LoyaltyRuleType.ProductQuantity ? _products.Select(p => p.Id).ToList() : [];
+        _request.RewardDescription = string.IsNullOrWhiteSpace(_request.RewardDescription) ? null : _request.RewardDescription;
+
+        _saving = true;
+        var saved = Program is null
+            ? await Ui.RunAsync(() => Loyalty.CreateProgramAsync(_request), L["Loyalty.Created"])
+            : await Ui.RunAsync(() => Loyalty.UpdateProgramAsync(Program.Id, _request), L["Common.Saved"]);
+
+        if (saved)
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

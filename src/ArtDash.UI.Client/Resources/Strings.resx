@@ -24,9 +24,12 @@
   <data name="Auth.Failed" xml:space="preserve"><value>Não foi possível entrar. Confira o e-mail e a senha.</value></data>
   <data name="Auth.NetworkError" xml:space="preserve"><value>Sem conexão com o servidor. Verifique a internet e tente de novo.</value></data>
   <data name="Auth.TooManyAttempts" xml:space="preserve"><value>Muitas tentativas seguidas. Aguarde um minuto e tente novamente.</value></data>
+  <data name="Board.DeliveredAt" xml:space="preserve"><value>Entregue às {0}</value></data>
+  <data name="Board.DeliveredToday" xml:space="preserve"><value>Entregues hoje</value></data>
+  <data name="Board.DeliveryToday" xml:space="preserve"><value>Hoje</value></data>
   <data name="Board.InDelivery" xml:space="preserve"><value>Em rota planejada</value></data>
   <data name="Board.NewOrder" xml:space="preserve"><value>Novo pedido #{0} — {1}</value></data>
-  <data name="Board.Subtitle" xml:space="preserve"><value>Arraste os cartões para avançar os pedidos. A saída e a entrega são registradas pelo motorista.</value></data>
+  <data name="Board.Subtitle" xml:space="preserve"><value>Arraste os cartões para avançar os pedidos (por data de entrega). Solte em "Entregues hoje" para registrar uma entrega feita sem o app do motorista.</value></data>
   <data name="Board.Title" xml:space="preserve"><value>Quadro de pedidos</value></data>
   <data name="Branding.Accent" xml:space="preserve"><value>Cor de destaque</value></data>
   <data name="Branding.AccentHint" xml:space="preserve"><value>Carrinho, selos e chamadas para ação.</value></data>
@@ -94,7 +97,9 @@
   <data name="Categories.Subtitle" xml:space="preserve"><value>As seções da loja, na ordem em que aparecem.</value></data>
   <data name="Categories.Title" xml:space="preserve"><value>Categorias</value></data>
   <data name="Categories.Visible" xml:space="preserve"><value>Visível na loja</value></data>
+  <data name="Checkout.CancelUntil" xml:space="preserve"><value>Você pode cancelar até {0}, enquanto o pedido não estiver pago.</value></data>
   <data name="Checkout.DeliveryAddress" xml:space="preserve"><value>Endereço de entrega</value></data>
+  <data name="Checkout.DeliveryDate" xml:space="preserve"><value>Data de entrega</value></data>
   <data name="Checkout.NoPaymentOptions" xml:space="preserve"><value>Nenhuma forma de pagamento está disponível no momento. Fale com a loja.</value></data>
   <data name="Checkout.Notes" xml:space="preserve"><value>Observações</value></data>
   <data name="Checkout.NotesPlaceholder" xml:space="preserve"><value>Ponto de referência, horário para receber, troco...</value></data>
@@ -162,6 +167,15 @@
   <data name="Customers.Subtitle" xml:space="preserve"><value>Pessoas e empresas que compram com você, com ou sem acesso à loja.</value></data>
   <data name="Customers.TermDays" xml:space="preserve"><value>Prazo de pagamento</value></data>
   <data name="Customers.TermDaysHint" xml:space="preserve"><value>0 usa o prazo padrão da loja.</value></data>
+  <data name="Customers.MinimumOrder" xml:space="preserve"><value>Pedido mínimo</value></data>
+  <data name="Customers.MinimumOrderHint" xml:space="preserve"><value>Vazio: segue o da loja ({0}). 0: sem pedido mínimo.</value></data>
+  <data name="Customers.MinimumOrderHintNoStore" xml:space="preserve"><value>Vazio: segue o da loja (sem pedido mínimo). 0: sem pedido mínimo.</value></data>
+  <data name="Customers.MinimumOrderLabel" xml:space="preserve"><value>Pedido mínimo deste cliente</value></data>
+  <data name="Customers.StateRegistration" xml:space="preserve"><value>Inscrição Estadual</value></data>
+  <data name="Customers.StateRegistrationExemptLabel" xml:space="preserve"><value>Isento de IE</value></data>
+  <data name="Customers.StateRegistrationHint" xml:space="preserve"><value>Formato de {0}, conforme a UF do endereço.</value></data>
+  <data name="Customers.StateRegistrationInvalid" xml:space="preserve"><value>Inscrição Estadual inválida para {0}.</value></data>
+  <data name="Customers.StateRegistrationNoState" xml:space="preserve"><value>Preencha a UF do endereço para validar.</value></data>
   <data name="Customers.Title" xml:space="preserve"><value>Clientes</value></data>
   <data name="Customers.TradeName" xml:space="preserve"><value>Nome fantasia</value></data>
   <data name="Dashboard.ActiveRuns" xml:space="preserve"><value>{0} rota(s) em andamento</value></data>
@@ -180,6 +194,16 @@
   <data name="Dashboard.RecentOrders" xml:space="preserve"><value>Pedidos recentes</value></data>
   <data name="Dashboard.RevenueToday" xml:space="preserve"><value>Vendido hoje</value></data>
   <data name="Dashboard.Title" xml:space="preserve"><value>Painel</value></data>
+  <data name="Deliver.ClosesStop" xml:space="preserve"><value>O pedido está numa rota em andamento: a parada dele será concluída (e a rota, encerrada se for a última).</value></data>
+  <data name="Deliver.Collected" xml:space="preserve"><value>Recebi o pagamento na entrega (em aberto: {0})</value></data>
+  <data name="Deliver.Date" xml:space="preserve"><value>Data da entrega</value></data>
+  <data name="Deliver.Done" xml:space="preserve"><value>Pedido #{0} entregue.</value></data>
+  <data name="Deliver.Intro" xml:space="preserve"><value>Registre a entrega do pedido #{0} feita sem o app do motorista.</value></data>
+  <data name="Deliver.LeavesPlannedRun" xml:space="preserve"><value>O pedido está numa rota planejada: ele sai da rota (e a rota é cancelada se ficar vazia).</value></data>
+  <data name="Deliver.Notes" xml:space="preserve"><value>Observação</value></data>
+  <data name="Deliver.Recipient" xml:space="preserve"><value>Recebido por</value></data>
+  <data name="Deliver.StaysOpen" xml:space="preserve"><value>O saldo fica em aberto e aparece em Contas a receber.</value></data>
+  <data name="Deliver.Time" xml:space="preserve"><value>Hora</value></data>
   <data name="Deliveries.AnyMethod" xml:space="preserve"><value>qualquer forma</value></data>
   <data name="Deliveries.CallDriver" xml:space="preserve"><value>Ligar para o motorista</value></data>
   <data name="Deliveries.Cancel" xml:space="preserve"><value>Cancelar rota</value></data>
@@ -226,7 +250,7 @@
   <data name="Driver.GpsUnavailable" xml:space="preserve"><value>Não foi possível obter a localização agora.</value></data>
   <data name="Driver.GpsUnsupported" xml:space="preserve"><value>Este aparelho ou navegador não informa a localização.</value></data>
   <data name="Driver.GpsWaiting" xml:space="preserve"><value>Aguardando o sinal do GPS...</value></data>
-  <data name="Driver.Maps" xml:space="preserve"><value>Rota</value></data>
+  <data name="Driver.Maps" xml:space="preserve"><value>Como chegar</value></data>
   <data name="Driver.NoRuns" xml:space="preserve"><value>Nenhuma rota para você agora</value></data>
   <data name="Driver.NoRunsHint" xml:space="preserve"><value>Quando a loja planejar uma rota no seu nome, ela aparece aqui.</value></data>
   <data name="Driver.NotDelivered" xml:space="preserve"><value>Não entregue</value></data>
@@ -256,6 +280,12 @@
   <data name="Enum.DeliveryStopStatus.Delivered" xml:space="preserve"><value>Entregue</value></data>
   <data name="Enum.DeliveryStopStatus.Failed" xml:space="preserve"><value>Não entregue</value></data>
   <data name="Enum.DeliveryStopStatus.Pending" xml:space="preserve"><value>Pendente</value></data>
+  <data name="Enum.LoyaltyProgramStatus.Active" xml:space="preserve"><value>Ativo</value></data>
+  <data name="Enum.LoyaltyProgramStatus.Ended" xml:space="preserve"><value>Encerrado</value></data>
+  <data name="Enum.LoyaltyProgramStatus.Paused" xml:space="preserve"><value>Pausado</value></data>
+  <data name="Enum.LoyaltyProgramStatus.Scheduled" xml:space="preserve"><value>Agendado</value></data>
+  <data name="Enum.LoyaltyRuleType.ProductQuantity" xml:space="preserve"><value>Quantidade de produtos</value></data>
+  <data name="Enum.LoyaltyRuleType.Spending" xml:space="preserve"><value>Valor gasto</value></data>
   <data name="Enum.OrderChannel.Backoffice" xml:space="preserve"><value>Atendimento</value></data>
   <data name="Enum.OrderChannel.Storefront" xml:space="preserve"><value>Loja online</value></data>
   <data name="Enum.OrderStatus.Cancelled" xml:space="preserve"><value>Cancelado</value></data>
@@ -312,7 +342,7 @@
   <data name="LiveMap.NobodyHint" xml:space="preserve"><value>Quando um motorista iniciar uma rota, a posição dele aparece aqui.</value></data>
   <data name="LiveMap.OnTheRoad" xml:space="preserve"><value>Em rota ({0})</value></data>
   <data name="LiveMap.OpenRun" xml:space="preserve"><value>Abrir rota</value></data>
-  <data name="LiveMap.Subtitle" xml:space="preserve"><value>Veículos em rota, atualizados pelo celular dos motoristas.</value></data>
+  <data name="LiveMap.Subtitle" xml:space="preserve"><value>Veículos em rota, atualizados pelo celular dos motoristas ou pelo rastreador.</value></data>
   <data name="LiveMap.Title" xml:space="preserve"><value>Rastreamento ao vivo</value></data>
   <data name="Login.CreateAccount" xml:space="preserve"><value>Criar conta</value></data>
   <data name="Login.Email" xml:space="preserve"><value>E-mail</value></data>
@@ -321,12 +351,91 @@
   <data name="Login.Submit" xml:space="preserve"><value>Entrar</value></data>
   <data name="Login.Subtitle" xml:space="preserve"><value>Acesse com o seu e-mail e senha.</value></data>
   <data name="Login.Title" xml:space="preserve"><value>Entrar</value></data>
+  <data name="Loyalty.AccumulatedQuantity" xml:space="preserve"><value>Quantidade comprada</value></data>
+  <data name="Loyalty.AccumulatedSpending" xml:space="preserve"><value>Compras que contam</value></data>
+  <data name="Loyalty.Active" xml:space="preserve"><value>Ativo (visível para os clientes)</value></data>
+  <data name="Loyalty.AddProduct" xml:space="preserve"><value>Adicionar produto participante</value></data>
+  <data name="Loyalty.Adjust" xml:space="preserve"><value>Lançar pontos</value></data>
+  <data name="Loyalty.Adjusted" xml:space="preserve"><value>Lançamentos</value></data>
+  <data name="Loyalty.AdjustmentMeta" xml:space="preserve"><value>{0} · por {1}</value></data>
+  <data name="Loyalty.Adjustments" xml:space="preserve"><value>Lançamentos manuais</value></data>
+  <data name="Loyalty.AdjustSaved" xml:space="preserve"><value>Pontos lançados.</value></data>
+  <data name="Loyalty.Balance" xml:space="preserve"><value>Saldo</value></data>
+  <data name="Loyalty.Created" xml:space="preserve"><value>Programa criado.</value></data>
+  <data name="Loyalty.Credit" xml:space="preserve"><value>Creditar pontos</value></data>
+  <data name="Loyalty.CreditHint" xml:space="preserve"><value>Bônus, cortesia ou correção a favor do cliente.</value></data>
+  <data name="Loyalty.CreditPlaceholder" xml:space="preserve"><value>Ex.: bônus de aniversário</value></data>
+  <data name="Loyalty.CurrentBalance" xml:space="preserve"><value>Saldo atual</value></data>
+  <data name="Loyalty.Customer" xml:space="preserve"><value>Cliente</value></data>
+  <data name="Loyalty.Customers" xml:space="preserve"><value>Pontuação dos clientes</value></data>
+  <data name="Loyalty.Debit" xml:space="preserve"><value>Debitar pontos</value></data>
+  <data name="Loyalty.DebitHint" xml:space="preserve"><value>Troca por prêmio ou correção. O saldo não fica negativo.</value></data>
+  <data name="Loyalty.DebitPlaceholder" xml:space="preserve"><value>Ex.: troca por um fardo de água</value></data>
+  <data name="Loyalty.DeleteConfirm" xml:space="preserve"><value>Excluir o programa “{0}”? Os clientes deixam de ver a pontuação dele.</value></data>
+  <data name="Loyalty.Deleted" xml:space="preserve"><value>Programa excluído.</value></data>
+  <data name="Loyalty.DeleteTitle" xml:space="preserve"><value>Excluir programa</value></data>
+  <data name="Loyalty.Description" xml:space="preserve"><value>Descrição</value></data>
+  <data name="Loyalty.DescriptionHint" xml:space="preserve"><value>Aparece para os clientes (regras extras, como trocar os pontos).</value></data>
+  <data name="Loyalty.Earned" xml:space="preserve"><value>Ganhos</value></data>
+  <data name="Loyalty.Edit" xml:space="preserve"><value>Editar programa</value></data>
+  <data name="Loyalty.EndsOn" xml:space="preserve"><value>Fim</value></data>
+  <data name="Loyalty.EndsOnHint" xml:space="preserve"><value>Vazio: sem data de término.</value></data>
+  <data name="Loyalty.HowItCounts" xml:space="preserve"><value>Contam os pedidos entregues que foram feitos dentro da vigência. Pedidos cancelados ou ainda não entregues não somam pontos.</value></data>
+  <data name="Loyalty.HowToEarn" xml:space="preserve"><value>Como o cliente ganha pontos</value></data>
+  <data name="Loyalty.Name" xml:space="preserve"><value>Nome do programa</value></data>
+  <data name="Loyalty.NamePlaceholder" xml:space="preserve"><value>Ex.: Clube de pontos</value></data>
+  <data name="Loyalty.New" xml:space="preserve"><value>Novo programa</value></data>
+  <data name="Loyalty.NoAdjustments" xml:space="preserve"><value>Nenhum lançamento manual.</value></data>
+  <data name="Loyalty.NoCustomers" xml:space="preserve"><value>Ninguém pontuou ainda</value></data>
+  <data name="Loyalty.NoCustomersHint" xml:space="preserve"><value>Os clientes aparecem aqui quando um pedido que conta pontos é entregue ou quando você lança pontos.</value></data>
+  <data name="Loyalty.None" xml:space="preserve"><value>Nenhum programa de pontos</value></data>
+  <data name="Loyalty.NoneHint" xml:space="preserve"><value>Crie um programa para os clientes acumularem pontos nas compras.</value></data>
+  <data name="Loyalty.NoProducts" xml:space="preserve"><value>Nenhum produto selecionado.</value></data>
+  <data name="Loyalty.Overline" xml:space="preserve"><value>Programa de pontos</value></data>
+  <data name="Loyalty.Participants" xml:space="preserve"><value>Participantes</value></data>
+  <data name="Loyalty.PointsBalance" xml:space="preserve"><value>Pontos dos clientes</value></data>
+  <data name="Loyalty.PointsBalanceHint" xml:space="preserve"><value>Saldo somado dos participantes</value></data>
+  <data name="Loyalty.PointsField" xml:space="preserve"><value>Pontos</value></data>
+  <data name="Loyalty.PointsMany" xml:space="preserve"><value>{0} pontos</value></data>
+  <data name="Loyalty.PointsOne" xml:space="preserve"><value>{0} ponto</value></data>
+  <data name="Loyalty.PointsPerStep" xml:space="preserve"><value>O cliente ganha</value></data>
+  <data name="Loyalty.PointsUnit" xml:space="preserve"><value>pontos</value></data>
+  <data name="Loyalty.ProductCount" xml:space="preserve"><value>{0} produto(s)</value></data>
+  <data name="Loyalty.Products" xml:space="preserve"><value>Produtos participantes</value></data>
+  <data name="Loyalty.Reason" xml:space="preserve"><value>Motivo</value></data>
+  <data name="Loyalty.RecountWarning" xml:space="preserve"><value>A pontuação é calculada a partir dos pedidos: alterar a regra, os produtos ou a vigência recalcula os pontos de todos os clientes.</value></data>
+  <data name="Loyalty.Reward" xml:space="preserve"><value>Meta e prêmio (opcional)</value></data>
+  <data name="Loyalty.RewardChip" xml:space="preserve"><value>Meta: {0} — {1}</value></data>
+  <data name="Loyalty.RewardDescription" xml:space="preserve"><value>Prêmio</value></data>
+  <data name="Loyalty.RewardHint" xml:space="preserve"><value>Mostra ao cliente quanto falta para o prêmio. Na troca, lance um débito de pontos para o cliente.</value></data>
+  <data name="Loyalty.RewardPlaceholder" xml:space="preserve"><value>Ex.: um fardo de água grátis</value></data>
+  <data name="Loyalty.RewardPoints" xml:space="preserve"><value>Meta</value></data>
+  <data name="Loyalty.RuleHint.ProductQuantity" xml:space="preserve"><value>A cada quantidade comprada dos produtos que você escolher.</value></data>
+  <data name="Loyalty.RuleHint.Spending" xml:space="preserve"><value>A cada valor gasto em produtos (sem a taxa de entrega, já com descontos).</value></data>
+  <data name="Loyalty.RuleQuantity" xml:space="preserve"><value>{0} a cada {1} unidades compradas dos produtos participantes</value></data>
+  <data name="Loyalty.RuleSpending" xml:space="preserve"><value>{0} a cada {1} em compras</value></data>
+  <data name="Loyalty.SearchCustomer" xml:space="preserve"><value>Buscar cliente</value></data>
+  <data name="Loyalty.SeeCustomers" xml:space="preserve"><value>Ver pontuação</value></data>
+  <data name="Loyalty.StartsOn" xml:space="preserve"><value>Início</value></data>
+  <data name="Loyalty.StepQuantity" xml:space="preserve"><value>A cada (quantidade comprada)</value></data>
+  <data name="Loyalty.StepQuantityHint" xml:space="preserve"><value>Na unidade de venda de cada produto (un., cx., kg...).</value></data>
+  <data name="Loyalty.StepSpending" xml:space="preserve"><value>A cada (valor gasto)</value></data>
+  <data name="Loyalty.Subtitle" xml:space="preserve"><value>Recompense os clientes pelo valor gasto ou pela compra de produtos escolhidos, dentro de uma vigência.</value></data>
+  <data name="Loyalty.Title" xml:space="preserve"><value>Programas de pontos</value></data>
+  <data name="Loyalty.Window" xml:space="preserve"><value>Vigência</value></data>
+  <data name="Loyalty.WindowOpen" xml:space="preserve"><value>A partir de {0}</value></data>
+  <data name="Loyalty.WindowRange" xml:space="preserve"><value>{0} a {1}</value></data>
   <data name="Map.Unavailable" xml:space="preserve"><value>Mapa indisponível no momento.</value></data>
   <data name="MyOrders.AwaitingPayment" xml:space="preserve"><value>Este pedido aguarda o pagamento para ser confirmado.</value></data>
   <data name="MyOrders.Cancel" xml:space="preserve"><value>Cancelar pedido</value></data>
   <data name="MyOrders.CancelConfirm" xml:space="preserve"><value>Tem certeza de que deseja cancelar este pedido?</value></data>
+  <data name="MyOrders.CancelDeadlinePassed" xml:space="preserve"><value>O prazo para cancelar terminou em {0}. Para mudanças, fale com a loja.</value></data>
+  <data name="MyOrders.CancelUntil" xml:space="preserve"><value>Cancelamento possível até {0}.</value></data>
   <data name="MyOrders.CancelYes" xml:space="preserve"><value>Sim, cancelar</value></data>
   <data name="MyOrders.Cancelled" xml:space="preserve"><value>Pedido cancelado.</value></data>
+  <data name="MyOrders.CannotCancel" xml:space="preserve"><value>Este pedido já está em andamento. Para cancelar, fale com a loja.</value></data>
+  <data name="MyOrders.CannotCancelPaid" xml:space="preserve"><value>Pedido já pago: para cancelar, fale com a loja.</value></data>
+  <data name="MyOrders.DeliveryOn" xml:space="preserve"><value>Entrega {0}</value></data>
   <data name="MyOrders.Empty" xml:space="preserve"><value>Você ainda não fez pedidos</value></data>
   <data name="MyOrders.EmptyHint" xml:space="preserve"><value>Seus pedidos e o acompanhamento da entrega aparecem aqui.</value></data>
   <data name="MyOrders.Items" xml:space="preserve"><value>{0} item(ns)</value></data>
@@ -351,6 +460,7 @@
   <data name="Nav.Drivers" xml:space="preserve"><value>Motoristas</value></data>
   <data name="Nav.LiveMap" xml:space="preserve"><value>Rastreamento ao vivo</value></data>
   <data name="Nav.LiveMapShort" xml:space="preserve"><value>Mapa</value></data>
+  <data name="Nav.Loyalty" xml:space="preserve"><value>Programas de pontos</value></data>
   <data name="Nav.Main" xml:space="preserve"><value>Navegação principal</value></data>
   <data name="Nav.Menu" xml:space="preserve"><value>Menu</value></data>
   <data name="Nav.MyAccount" xml:space="preserve"><value>Minha conta</value></data>
@@ -358,6 +468,7 @@
   <data name="Nav.MyDeliveriesShort" xml:space="preserve"><value>Entregas</value></data>
   <data name="Nav.MyOrders" xml:space="preserve"><value>Meus pedidos</value></data>
   <data name="Nav.MyOrdersShort" xml:space="preserve"><value>Pedidos</value></data>
+  <data name="Nav.MyPoints" xml:space="preserve"><value>Meus pontos</value></data>
   <data name="Nav.NewOrder" xml:space="preserve"><value>Novo pedido</value></data>
   <data name="Nav.OrderBoard" xml:space="preserve"><value>Quadro de pedidos</value></data>
   <data name="Nav.OrderBoardShort" xml:space="preserve"><value>Quadro</value></data>
@@ -377,14 +488,26 @@
   <data name="Nav.Users" xml:space="preserve"><value>Usuários</value></data>
   <data name="Nav.Vehicles" xml:space="preserve"><value>Veículos</value></data>
   <data name="Nav.ViewStore" xml:space="preserve"><value>Ver a loja</value></data>
+  <data name="NewOrder.AlreadyDelivered" xml:space="preserve"><value>Já foi entregue (lançamento retroativo)</value></data>
+  <data name="NewOrder.AlreadyPaid" xml:space="preserve"><value>Já foi pago</value></data>
   <data name="NewOrder.Customer" xml:space="preserve"><value>Cliente</value></data>
+  <data name="NewOrder.DeliveredBy" xml:space="preserve"><value>Veículo que entregou (opcional)</value></data>
+  <data name="NewOrder.DeliveredOn" xml:space="preserve"><value>Entregue em</value></data>
   <data name="NewOrder.Fee" xml:space="preserve"><value>Taxa de entrega</value></data>
   <data name="NewOrder.InvoicingAllowed" xml:space="preserve"><value>Faturado em {0} dias</value></data>
   <data name="NewOrder.Items" xml:space="preserve"><value>Itens</value></data>
   <data name="NewOrder.NoItems" xml:space="preserve"><value>Nenhum item adicionado.</value></data>
   <data name="NewOrder.OpenBalance" xml:space="preserve"><value>Em aberto: {0}</value></data>
+  <data name="NewOrder.PaidAmountHint" xml:space="preserve"><value>Vazio: total do pedido</value></data>
   <data name="NewOrder.Place" xml:space="preserve"><value>Lançar pedido</value></data>
   <data name="NewOrder.Placed" xml:space="preserve"><value>Pedido lançado.</value></data>
+  <data name="NewOrder.PlacedRetro" xml:space="preserve"><value>Pedido retroativo lançado.</value></data>
+  <data name="NewOrder.PlaceRetro" xml:space="preserve"><value>Lançar pedido entregue</value></data>
+  <data name="NewOrder.RetroDueHint" xml:space="preserve"><value>Vazio: data da entrega + prazo do cliente</value></data>
+  <data name="NewOrder.RetroHint" xml:space="preserve"><value>Para entregas feitas antes de o pedido ser lançado no sistema. Ele entra como entregue nessa data, fora das rotas, e conta nos relatórios e nos pontos.</value></data>
+  <data name="NewOrder.RetroOpenHint" xml:space="preserve"><value>Fica em aberto em Contas a receber até o pagamento ser registrado.</value></data>
+  <data name="NewOrder.RetroPriceHint" xml:space="preserve"><value>Pedido retroativo: ajuste o preço unitário se o cobrado na época foi outro.</value></data>
+  <data name="NewOrder.RetroTitle" xml:space="preserve"><value>Pedido retroativo</value></data>
   <data name="NewOrder.SearchCustomer" xml:space="preserve"><value>Buscar cliente por nome, documento ou telefone</value></data>
   <data name="NewOrder.SearchProduct" xml:space="preserve"><value>Buscar produto por nome ou SKU</value></data>
   <data name="NewOrder.TimingHint.Invoiced" xml:space="preserve"><value>Gera um título a receber com vencimento conforme o prazo do cliente.</value></data>
@@ -401,6 +524,12 @@
   <data name="Orders.ChangedBy" xml:space="preserve"><value>por {0}</value></data>
   <data name="Orders.Channel" xml:space="preserve"><value>Origem</value></data>
   <data name="Orders.Customer" xml:space="preserve"><value>Cliente</value></data>
+  <data name="Orders.CustomerCancelsUntil" xml:space="preserve"><value>O cliente pode cancelar até {0}.</value></data>
+  <data name="Orders.CustomerCancelsWhilePending" xml:space="preserve"><value>O cliente pode cancelar enquanto o pedido estiver aguardando.</value></data>
+  <data name="Orders.CustomerCannotCancel" xml:space="preserve"><value>O cliente não pode mais cancelar pela loja online.</value></data>
+  <data name="Orders.CustomerDeadlinePassed" xml:space="preserve"><value>Prazo de cancelamento do cliente encerrado em {0}.</value></data>
+  <data name="Orders.DeliveredOn" xml:space="preserve"><value>Entregue em {0}</value></data>
+  <data name="Orders.Delivery" xml:space="preserve"><value>Entrega</value></data>
   <data name="Orders.DeliveryFee" xml:space="preserve"><value>Taxa de entrega</value></data>
   <data name="Orders.Directions" xml:space="preserve"><value>Como chegar</value></data>
   <data name="Orders.Discount" xml:space="preserve"><value>Desconto</value></data>
@@ -410,12 +539,14 @@
   <data name="Orders.Item" xml:space="preserve"><value>Item</value></data>
   <data name="Orders.Items" xml:space="preserve"><value>Itens</value></data>
   <data name="Orders.MoveTo.Confirmed" xml:space="preserve"><value>Confirmar pedido</value></data>
+  <data name="Orders.MoveTo.Delivered" xml:space="preserve"><value>Marcar como entregue</value></data>
   <data name="Orders.MoveTo.Preparing" xml:space="preserve"><value>Iniciar separação</value></data>
   <data name="Orders.MoveTo.ReadyForDelivery" xml:space="preserve"><value>Marcar como pronto</value></data>
   <data name="Orders.Moved" xml:space="preserve"><value>Pedido movido para "{0}".</value></data>
   <data name="Orders.NoHistory" xml:space="preserve"><value>Sem histórico.</value></data>
   <data name="Orders.NoPayments" xml:space="preserve"><value>Nenhum pagamento registrado.</value></data>
   <data name="Orders.NoneFound" xml:space="preserve"><value>Nenhum pedido encontrado</value></data>
+  <data name="Orders.NoScheduledDate" xml:space="preserve"><value>Sem data de entrega</value></data>
   <data name="Orders.Number" xml:space="preserve"><value>Pedido</value></data>
   <data name="Orders.OpenDelivery" xml:space="preserve"><value>Abrir rota {0}</value></data>
   <data name="Orders.OpenTracking" xml:space="preserve"><value>Abrir página de rastreio</value></data>
@@ -431,6 +562,12 @@
   <data name="Orders.PlacedOn" xml:space="preserve"><value>Feito em {0} · {1}</value></data>
   <data name="Orders.Progress" xml:space="preserve"><value>Andamento do pedido</value></data>
   <data name="Orders.Quantity" xml:space="preserve"><value>Qtd.</value></data>
+  <data name="Orders.RemovedFromRun" xml:space="preserve"><value>Pedido retirado da rota.</value></data>
+  <data name="Orders.RemoveFromRun" xml:space="preserve"><value>Retirar da rota</value></data>
+  <data name="Orders.RemoveFromRunConfirm" xml:space="preserve"><value>Retirar o pedido da rota {0}? Ele volta para a fila do veículo. Uma rota sem pedidos é cancelada.</value></data>
+  <data name="Orders.Reschedule" xml:space="preserve"><value>Alterar data</value></data>
+  <data name="Orders.Retroactive" xml:space="preserve"><value>Retroativo</value></data>
+  <data name="Orders.ScheduledDate" xml:space="preserve"><value>Entrega prevista</value></data>
   <data name="Orders.SearchLabel" xml:space="preserve"><value>Buscar por número, cliente ou código de rastreio</value></data>
   <data name="Orders.Status" xml:space="preserve"><value>Situação</value></data>
   <data name="Orders.Subtotal" xml:space="preserve"><value>Subtotal</value></data>
@@ -515,7 +652,7 @@
   <data name="Plan.OverCapacity" xml:space="preserve"><value>O peso estimado passa da capacidade do veículo.</value></data>
   <data name="Plan.Run" xml:space="preserve"><value>Rota</value></data>
   <data name="Plan.SelectedOrders" xml:space="preserve"><value>Pedidos selecionados</value></data>
-  <data name="Plan.Subtitle" xml:space="preserve"><value>Escolha os pedidos na ordem de entrega, o motorista e o veículo.</value></data>
+  <data name="Plan.Subtitle" xml:space="preserve"><value>Escolha o veículo: a fila dele já vem na ordem sugerida. Ajuste os pedidos, o motorista e a saída.</value></data>
   <data name="Plan.Time" xml:space="preserve"><value>Horário</value></data>
   <data name="Plan.Title" xml:space="preserve"><value>Planejar rota</value></data>
   <data name="Plan.ToCollect" xml:space="preserve"><value>A receber na entrega</value></data>
@@ -562,6 +699,7 @@
   <data name="Profile.Saved" xml:space="preserve"><value>Dados atualizados.</value></data>
   <data name="Profile.Title" xml:space="preserve"><value>Minha conta</value></data>
   <data name="Receivables.DaysOverdue" xml:space="preserve"><value>{0} dia(s) de atraso</value></data>
+  <data name="Receivables.DeliveredOn" xml:space="preserve"><value>entregue em {0}</value></data>
   <data name="Receivables.DueFrom" xml:space="preserve"><value>Vencimento de</value></data>
   <data name="Receivables.DueTo" xml:space="preserve"><value>Vencimento até</value></data>
   <data name="Receivables.None" xml:space="preserve"><value>Nada a receber com estes filtros</value></data>
@@ -569,7 +707,7 @@
   <data name="Receivables.OverdueCount" xml:space="preserve"><value>Títulos vencidos</value></data>
   <data name="Receivables.Search" xml:space="preserve"><value>Buscar por cliente ou pedido</value></data>
   <data name="Receivables.Settle" xml:space="preserve"><value>Dar baixa</value></data>
-  <data name="Receivables.Subtitle" xml:space="preserve"><value>Pedidos faturados por vencimento.</value></data>
+  <data name="Receivables.Subtitle" xml:space="preserve"><value>Pedidos faturados, por vencimento, e pedidos entregues sem pagamento.</value></data>
   <data name="Receivables.Title" xml:space="preserve"><value>Contas a receber</value></data>
   <data name="Receivables.TotalOpen" xml:space="preserve"><value>Total em aberto</value></data>
   <data name="Receivables.TotalOverdue" xml:space="preserve"><value>Total vencido</value></data>
@@ -587,6 +725,9 @@
   <data name="Role.Customer" xml:space="preserve"><value>Cliente</value></data>
   <data name="Role.Driver" xml:space="preserve"><value>Motorista</value></data>
   <data name="Role.Manager" xml:space="preserve"><value>Gerente</value></data>
+  <data name="Schedule.CustomerCancelsUntil" xml:space="preserve"><value>O cliente poderá cancelar até {0}.</value></data>
+  <data name="Schedule.NotADeliveryDay" xml:space="preserve"><value>Atenção: {0} não é dia de entrega da loja.</value></data>
+  <data name="Schedule.Saved" xml:space="preserve"><value>Entrega prevista para {0}.</value></data>
   <data name="Store.Add" xml:space="preserve"><value>Adicionar {0} ao carrinho</value></data>
   <data name="Store.AllCategories" xml:space="preserve"><value>Todos</value></data>
   <data name="Store.CartBar" xml:space="preserve"><value>{0} item(ns) no carrinho</value></data>
@@ -599,6 +740,8 @@
   <data name="Store.FreeDelivery" xml:space="preserve"><value>Entrega grátis</value></data>
   <data name="Store.Less" xml:space="preserve"><value>Menos um</value></data>
   <data name="Store.Loading" xml:space="preserve"><value>Carregando a loja...</value></data>
+  <data name="Store.LoyaltyMany" xml:space="preserve"><value>{0} programas de pontos</value></data>
+  <data name="Store.LoyaltyOne" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="Store.MinimumOrder" xml:space="preserve"><value>Pedido mínimo {0}</value></data>
   <data name="Store.More" xml:space="preserve"><value>Mais um</value></data>
   <data name="Store.NothingFound" xml:space="preserve"><value>Nada encontrado</value></data>
@@ -606,13 +749,21 @@
   <data name="Store.SearchPlaceholder" xml:space="preserve"><value>O que você procura?</value></data>
   <data name="StoreSettings.Address" xml:space="preserve"><value>Endereço da loja</value></data>
   <data name="StoreSettings.AddressHint" xml:space="preserve"><value>Ponto de partida das rotas e centro dos mapas. Localize no mapa para os cálculos de distância.</value></data>
+  <data name="StoreSettings.CancelDaysBefore" xml:space="preserve"><value>Dias antes da entrega</value></data>
+  <data name="StoreSettings.CancelExample" xml:space="preserve"><value>Exemplo: entrega em {0}: o cliente pode cancelar até {1}.</value></data>
+  <data name="StoreSettings.CancelOnlyPending" xml:space="preserve"><value>Desligado: o cliente só cancela enquanto a loja não confirmou o pedido.</value></data>
+  <data name="StoreSettings.CancelUntil" xml:space="preserve"><value>Até as</value></data>
   <data name="StoreSettings.Company" xml:space="preserve"><value>Empresa</value></data>
+  <data name="StoreSettings.CustomerCanCancel" xml:space="preserve"><value>Cliente pode cancelar pedidos não pagos até um prazo antes da entrega</value></data>
   <data name="StoreSettings.Delivery" xml:space="preserve"><value>Entrega</value></data>
+  <data name="StoreSettings.DeliveryDays" xml:space="preserve"><value>Dias de entrega (o cliente escolhe a data entre eles)</value></data>
   <data name="StoreSettings.DeliveryFee" xml:space="preserve"><value>Taxa de entrega</value></data>
   <data name="StoreSettings.Document" xml:space="preserve"><value>CNPJ</value></data>
   <data name="StoreSettings.Email" xml:space="preserve"><value>E-mail</value></data>
   <data name="StoreSettings.EmptyDisables" xml:space="preserve"><value>Deixe em branco para não usar.</value></data>
   <data name="StoreSettings.FreeAbove" xml:space="preserve"><value>Entrega grátis acima de</value></data>
+  <data name="StoreSettings.LeadDays" xml:space="preserve"><value>Antecedência mínima (dias)</value></data>
+  <data name="StoreSettings.LeadDaysHint" xml:space="preserve"><value>0 = entrega no mesmo dia do pedido</value></data>
   <data name="StoreSettings.MinimumOrder" xml:space="preserve"><value>Pedido mínimo</value></data>
   <data name="StoreSettings.Name" xml:space="preserve"><value>Nome da empresa</value></data>
   <data name="StoreSettings.NameHint" xml:space="preserve"><value>Usado quando a identidade visual não define outro nome.</value></data>
@@ -620,7 +771,8 @@
   <data name="StoreSettings.OpeningHoursHint" xml:space="preserve"><value>Ex.: Seg a Sex, 8h às 18h</value></data>
   <data name="StoreSettings.Phone" xml:space="preserve"><value>Telefone</value></data>
   <data name="StoreSettings.Saved" xml:space="preserve"><value>Dados da loja salvos.</value></data>
-  <data name="StoreSettings.Subtitle" xml:space="preserve"><value>Contatos, endereço e regras de entrega exibidos para os clientes.</value></data>
+  <data name="StoreSettings.Schedule" xml:space="preserve"><value>Entregas e cancelamento</value></data>
+  <data name="StoreSettings.Subtitle" xml:space="preserve"><value>Contatos, endereço, dias de entrega e prazo de cancelamento exibidos para os clientes.</value></data>
   <data name="StoreSettings.TimeZone" xml:space="preserve"><value>Fuso horário</value></data>
   <data name="StoreSettings.Title" xml:space="preserve"><value>Dados da loja</value></data>
   <data name="StoreSettings.WhatsApp" xml:space="preserve"><value>WhatsApp</value></data>
@@ -702,7 +854,7 @@
   <data name="Vehicles.Notes" xml:space="preserve"><value>Observações</value></data>
   <data name="Vehicles.Plate" xml:space="preserve"><value>Placa</value></data>
   <data name="Vehicles.PlateHint" xml:space="preserve"><value>Ex.: ABC1D23</value></data>
-  <data name="Vehicles.Subtitle" xml:space="preserve"><value>A frota usada nas entregas e a capacidade de cada veículo.</value></data>
+  <data name="Vehicles.Subtitle" xml:space="preserve"><value>A frota, a área de cobertura (rota) de cada veículo e o motorista ao volante.</value></data>
   <data name="Vehicles.Title" xml:space="preserve"><value>Veículos</value></data>
   <data name="Vehicles.Type" xml:space="preserve"><value>Tipo</value></data>
   <data name="Nav.Reports" xml:space="preserve"><value>Relatórios</value></data>
@@ -789,4 +941,218 @@
   <data name="Reports.RowsPerPage" xml:space="preserve"><value>Linhas por página</value></data>
   <data name="Reports.PageInfo" xml:space="preserve"><value>{first_item}–{last_item} de {all_items}</value></data>
   <data name="Reports.NoOrders" xml:space="preserve"><value>Nenhum pedido no período</value></data>
+  <data name="Nav.TrackerSettings" xml:space="preserve"><value>Rastreador</value></data>
+  <data name="Enum.TrackerVehicleStatus.Moving" xml:space="preserve"><value>Em movimento</value></data>
+  <data name="Enum.TrackerVehicleStatus.Idle" xml:space="preserve"><value>Parado ligado</value></data>
+  <data name="Enum.TrackerVehicleStatus.Parked" xml:space="preserve"><value>Desligado</value></data>
+  <data name="Enum.TrackerVehicleStatus.Offline" xml:space="preserve"><value>Sem sinal</value></data>
+  <data name="Fleet.Title" xml:space="preserve"><value>Rastreamento ao vivo</value></data>
+  <data name="Fleet.Subtitle" xml:space="preserve"><value>Todos os veículos do rastreador BMS em tempo real, em rota ou não.</value></data>
+  <data name="Fleet.Refresh" xml:space="preserve"><value>Atualizar</value></data>
+  <data name="Fleet.NotConfigured" xml:space="preserve"><value>Rastreador não configurado</value></data>
+  <data name="Fleet.NotConfiguredHint" xml:space="preserve"><value>Informe o usuário e a senha da BMS Rastreamento em Configurações › Rastreador para ver a frota aqui.</value></data>
+  <data name="Fleet.Configure" xml:space="preserve"><value>Configurar rastreador</value></data>
+  <data name="Fleet.SyncError" xml:space="preserve"><value>Falha ao consultar o rastreador: {0} Exibindo as últimas posições conhecidas.</value></data>
+  <data name="Fleet.FilterByStatus" xml:space="preserve"><value>Filtrar por situação</value></data>
+  <data name="Fleet.All" xml:space="preserve"><value>Todos</value></data>
+  <data name="Fleet.SyncedAt" xml:space="preserve"><value>Atualizado às {0}</value></data>
+  <data name="Fleet.TrailLoading" xml:space="preserve"><value>Carregando a trilha de hoje…</value></data>
+  <data name="Fleet.TrailToday" xml:space="preserve"><value>Trilha de hoje: {0} posições</value></data>
+  <data name="Fleet.TrailEmpty" xml:space="preserve"><value>Sem trilha registrada hoje</value></data>
+  <data name="Fleet.HideTrail" xml:space="preserve"><value>Fechar</value></data>
+  <data name="Fleet.Search" xml:space="preserve"><value>Buscar placa, descrição, motorista…</value></data>
+  <data name="Fleet.None" xml:space="preserve"><value>Nenhum veículo</value></data>
+  <data name="Fleet.NoneHint" xml:space="preserve"><value>A conta do rastreador ainda não enviou veículos.</value></data>
+  <data name="Fleet.NoMatch" xml:space="preserve"><value>Nenhum veículo com estes filtros.</value></data>
+  <data name="Fleet.SeenAt" xml:space="preserve"><value>às {0} ({1})</value></data>
+  <data name="Fleet.SeenOn" xml:space="preserve"><value>em {0}</value></data>
+  <data name="Fleet.IgnitionOn" xml:space="preserve"><value>ignição ligada</value></data>
+  <data name="Fleet.IgnitionOff" xml:space="preserve"><value>ignição desligada</value></data>
+  <data name="TrackerSettings.Title" xml:space="preserve"><value>Rastreador</value></data>
+  <data name="TrackerSettings.Subtitle" xml:space="preserve"><value>Integração com a BMS Rastreamento: frota ao vivo e posição das entregas.</value></data>
+  <data name="TrackerSettings.Account" xml:space="preserve"><value>Conta BMS Rastreamento</value></data>
+  <data name="TrackerSettings.AccountHint" xml:space="preserve"><value>Credencial de acesso à API de integração (apiv1.1gps.com.br) fornecida pela BMS. Os veículos são vinculados aos cadastrados aqui pela placa ou pelo ID do rastreador.</value></data>
+  <data name="TrackerSettings.Enabled" xml:space="preserve"><value>Integração ativa</value></data>
+  <data name="TrackerSettings.Username" xml:space="preserve"><value>Usuário</value></data>
+  <data name="TrackerSettings.Password" xml:space="preserve"><value>Senha</value></data>
+  <data name="TrackerSettings.AppId" xml:space="preserve"><value>App ID</value></data>
+  <data name="TrackerSettings.AppIdHint" xml:space="preserve"><value>Identificador da aplicação, se a BMS tiver fornecido um.</value></data>
+  <data name="TrackerSettings.Test" xml:space="preserve"><value>Testar conexão</value></data>
+  <data name="TrackerSettings.Behaviour" xml:space="preserve"><value>Atualização</value></data>
+  <data name="TrackerSettings.Polling" xml:space="preserve"><value>Intervalo de consulta</value></data>
+  <data name="TrackerSettings.PollingHint" xml:space="preserve"><value>De quanto em quanto tempo as novas posições são lidas (10 a 600 s).</value></data>
+  <data name="TrackerSettings.OfflineAfter" xml:space="preserve"><value>Sem sinal após</value></data>
+  <data name="TrackerSettings.OfflineAfterHint" xml:space="preserve"><value>Sem posição por este tempo, o veículo aparece como "Sem sinal".</value></data>
+  <data name="TrackerSettings.FeedDeliveries" xml:space="preserve"><value>Usar o rastreador nas entregas</value></data>
+  <data name="TrackerSettings.FeedDeliveriesHint" xml:space="preserve"><value>As posições do rastreador movem o veículo das rotas em andamento no mapa ao vivo, no detalhe da rota e no rastreio do cliente, junto com o celular do motorista.</value></data>
+  <data name="TrackerSettings.OpenFleet" xml:space="preserve"><value>Ver a frota</value></data>
+  <data name="TrackerSettings.Saved" xml:space="preserve"><value>Configurações do rastreador salvas.</value></data>
+  <data name="Vehicles.TrackerId" xml:space="preserve"><value>ID no rastreador (opcional)</value></data>
+  <data name="Vehicles.TrackerIdHint" xml:space="preserve"><value>Vazio: o vínculo com a BMS é feito pela placa.</value></data>
+  <data name="Vehicles.TrackerLinked" xml:space="preserve"><value>Rastreador {0}</value></data>
+  <data name="Address.AccuracyDistrict" xml:space="preserve"><value>Localização aproximada (só o bairro foi encontrado): confira no mapa</value></data>
+  <data name="Address.AccuracyManual" xml:space="preserve"><value>Localização ajustada manualmente no mapa</value></data>
+  <data name="Address.AccuracyStreet" xml:space="preserve"><value>Localizado na rua (sem o número exato)</value></data>
+  <data name="Address.AdjustPin" xml:space="preserve"><value>Ajustar no mapa</value></data>
+  <data name="Address.NotFound" xml:space="preserve"><value>Endereço não encontrado no mapa: confira os dados ou marque no mapa</value></data>
+  <data name="Address.PinDone" xml:space="preserve"><value>Concluir</value></data>
+  <data name="Address.PinHint" xml:space="preserve"><value>Arraste o marcador (ou clique no mapa) até a porta de entrega.</value></data>
+  <data name="Deliveries.CheckLocation" xml:space="preserve"><value>Localização aproximada: conferir</value></data>
+  <data name="Deliveries.FixLocation" xml:space="preserve"><value>Sem localização no mapa: corrigir</value></data>
+  <data name="Deliveries.StopsWithoutLocation" xml:space="preserve"><value>{0} parada(s) sem localização no mapa: o motorista navega pelo endereço escrito. Corrija no pedido.</value></data>
+  <data name="Deliveries.VehicleReplaced" xml:space="preserve"><value>Veículo substituído em {0}: {1} → {2} ({3}).</value></data>
+  <data name="Driver.FullRoute" xml:space="preserve"><value>Abrir as próximas {0} paradas no Google Maps</value></data>
+  <data name="Drivers.Move" xml:space="preserve"><value>Mover</value></data>
+  <data name="Drivers.NoVehicle" xml:space="preserve"><value>Sem veículo</value></data>
+  <data name="Fleet.NoDriver" xml:space="preserve"><value>Sem motorista</value></data>
+  <data name="Fleet.OnRunShort" xml:space="preserve"><value>Em rota {0}</value></data>
+  <data name="MoveDriver.Confirm" xml:space="preserve"><value>Mover motorista</value></data>
+  <data name="MoveDriver.Displaced" xml:space="preserve"><value>{0} fica sem veículo.</value></data>
+  <data name="MoveDriver.Done" xml:space="preserve"><value>Motorista movido.</value></data>
+  <data name="MoveDriver.DriverOn" xml:space="preserve"><value>{0} (no {1})</value></data>
+  <data name="MoveDriver.Drives" xml:space="preserve"><value>{0} passa a dirigir o {1}.</value></data>
+  <data name="MoveDriver.LeavesVehicle" xml:space="preserve"><value>{0} deixa o {1} e fica sem veículo.</value></data>
+  <data name="MoveDriver.LeftEmpty" xml:space="preserve"><value>O {0} fica sem motorista.</value></data>
+  <data name="MoveDriver.NoVehicle" xml:space="preserve"><value>Nenhum veículo</value></data>
+  <data name="MoveDriver.Nobody" xml:space="preserve"><value>Nenhum motorista</value></data>
+  <data name="MoveDriver.RunsFollow" xml:space="preserve"><value>A rota {0} passa para {1}.</value></data>
+  <data name="MoveDriver.Swap" xml:space="preserve"><value>{0} vai para o {1} (troca).</value></data>
+  <data name="MoveDriver.TitleDriver" xml:space="preserve"><value>Mover {0} para outro veículo</value></data>
+  <data name="MoveDriver.TitleVehicle" xml:space="preserve"><value>Motorista do {0}</value></data>
+  <data name="MoveDriver.VehicleWith" xml:space="preserve"><value>{0} (com {1})</value></data>
+  <data name="MyLoyalty.AccumulatedQuantity" xml:space="preserve"><value>Você já comprou {0} unidades dos produtos participantes.</value></data>
+  <data name="MyLoyalty.AccumulatedSpending" xml:space="preserve"><value>Você já somou {0} em compras neste programa.</value></data>
+  <data name="MyLoyalty.Goal" xml:space="preserve"><value>Meta:</value></data>
+  <data name="MyLoyalty.HowItCounts" xml:space="preserve"><value>Os pontos entram quando o pedido é entregue. Valem os pedidos feitos durante a vigência do programa.</value></data>
+  <data name="MyLoyalty.NextQuantity" xml:space="preserve"><value>Faltam {0} unidades para ganhar mais {1}.</value></data>
+  <data name="MyLoyalty.NextSpending" xml:space="preserve"><value>Faltam {0} em compras para ganhar mais {1}.</value></data>
+  <data name="MyLoyalty.None" xml:space="preserve"><value>Nenhum programa de pontos no momento</value></data>
+  <data name="MyLoyalty.NoneHint" xml:space="preserve"><value>Quando a loja lançar um programa, sua pontuação aparece aqui.</value></data>
+  <data name="MyLoyalty.PointMany" xml:space="preserve"><value>pontos</value></data>
+  <data name="MyLoyalty.PointOne" xml:space="preserve"><value>ponto</value></data>
+  <data name="MyLoyalty.Products" xml:space="preserve"><value>Produtos participantes:</value></data>
+  <data name="MyLoyalty.RewardProgress" xml:space="preserve"><value>{0} de {1} pontos — faltam {2}.</value></data>
+  <data name="MyLoyalty.RewardReached" xml:space="preserve"><value>Você atingiu a meta! Fale com a loja para trocar seus pontos.</value></data>
+  <data name="MyLoyalty.Subtitle" xml:space="preserve"><value>Programas de pontos ativos da loja e a sua pontuação.</value></data>
+  <data name="MyLoyalty.Title" xml:space="preserve"><value>Meus pontos</value></data>
+  <data name="MyLoyalty.Valid" xml:space="preserve"><value>Vigência: {0}</value></data>
+  <data name="OrderVehicle.Automatic" xml:space="preserve"><value>Voltar ao automático</value></data>
+  <data name="OrderVehicle.Best" xml:space="preserve"><value>Rota mais próxima</value></data>
+  <data name="OrderVehicle.Change" xml:space="preserve"><value>Alterar</value></data>
+  <data name="OrderVehicle.ChosenAutomatically" xml:space="preserve"><value>Escolhido pela rota mais próxima</value></data>
+  <data name="OrderVehicle.ChosenManually" xml:space="preserve"><value>Escolhido manualmente</value></data>
+  <data name="OrderVehicle.Current" xml:space="preserve"><value>Atual</value></data>
+  <data name="OrderVehicle.Hint" xml:space="preserve"><value>A rota mais próxima do endereço é a sugerida; com distâncias parecidas, vale a do veículo com menos pedidos. Uma escolha manual não é alterada pela distribuição automática.</value></data>
+  <data name="OrderVehicle.InRun" xml:space="preserve"><value>O pedido já está em uma rota: para trocar o veículo, use "Trocar veículo" na página da rota.</value></data>
+  <data name="OrderVehicle.None" xml:space="preserve"><value>Sem veículo</value></data>
+  <data name="OrderVehicle.NoneHint" xml:space="preserve"><value>Nenhuma rota cobre este endereço (ou ele ainda não foi localizado no mapa).</value></data>
+  <data name="OrderVehicle.Saved" xml:space="preserve"><value>Veículo do pedido alterado.</value></data>
+  <data name="OrderVehicle.SavedAutomatic" xml:space="preserve"><value>O pedido voltou para a rota mais próxima.</value></data>
+  <data name="OrderVehicle.Title" xml:space="preserve"><value>Veículo / rota</value></data>
+  <data name="Orders.AdjustPin" xml:space="preserve"><value>Ajustar no mapa</value></data>
+  <data name="Orders.DirectionsFromStore" xml:space="preserve"><value>Como chegar: trajeto a partir da loja.</value></data>
+  <data name="Orders.DirectionsFromVehicle" xml:space="preserve"><value>Como chegar: trajeto a partir da posição atual do veículo.</value></data>
+  <data name="Orders.NotRelocated" xml:space="preserve"><value>Endereço não encontrado no mapa. Confira o endereço ou marque a posição no mapa.</value></data>
+  <data name="Orders.PinHint" xml:space="preserve"><value>Arraste o marcador (ou clique no mapa) até o local exato da entrega e salve.</value></data>
+  <data name="Orders.PinSaved" xml:space="preserve"><value>Localização salva. O pedido foi para a rota mais próxima, se não tinha veículo escolhido.</value></data>
+  <data name="Orders.Relocate" xml:space="preserve"><value>Localizar de novo</value></data>
+  <data name="Orders.Relocated" xml:space="preserve"><value>Endereço localizado no mapa.</value></data>
+  <data name="Orders.SavePin" xml:space="preserve"><value>Salvar posição</value></data>
+  <data name="Plan.ApproximateLocation" xml:space="preserve"><value>localização aproximada</value></data>
+  <data name="Plan.Distance" xml:space="preserve"><value>Distância estimada (linha reta)</value></data>
+  <data name="Plan.Distribute" xml:space="preserve"><value>Distribuir pedidos</value></data>
+  <data name="Plan.FilterAll" xml:space="preserve"><value>Todos ({0})</value></data>
+  <data name="Plan.FilterUnassigned" xml:space="preserve"><value>Sem veículo ({0})</value></data>
+  <data name="Plan.FilterVehicle" xml:space="preserve"><value>Deste veículo ({0})</value></data>
+  <data name="Plan.FromOtherRoutes" xml:space="preserve"><value>{0} pedido(s) de outras rotas passam para este veículo.</value></data>
+  <data name="Plan.MapLegend" xml:space="preserve"><value>A área do veículo escolhido aparece em destaque; a linha liga a loja às paradas na ordem de entrega.</value></data>
+  <data name="Plan.NoLocation" xml:space="preserve"><value>sem localização</value></data>
+  <data name="Plan.NoVehicle" xml:space="preserve"><value>sem veículo</value></data>
+  <data name="Plan.Optimize" xml:space="preserve"><value>Otimizar sequência</value></data>
+  <data name="Plan.OptimizedWithout" xml:space="preserve"><value>{0} pedido(s) sem localização ficaram no fim da sequência.</value></data>
+  <data name="Plan.Queue" xml:space="preserve"><value>{0} na fila</value></data>
+  <data name="Reassign.Breakdown" xml:space="preserve"><value>Registrar quebra do veículo</value></data>
+  <data name="Reassign.Driver" xml:space="preserve"><value>Trocar motorista</value></data>
+  <data name="Reassign.DriverChanged" xml:space="preserve"><value>Motorista da rota alterado.</value></data>
+  <data name="Reassign.DriverHint" xml:space="preserve"><value>Com a rota em andamento, o novo motorista também passa a ser o motorista do veículo.</value></data>
+  <data name="Reassign.Menu" xml:space="preserve"><value>Trocar</value></data>
+  <data name="Reassign.Vehicle" xml:space="preserve"><value>Trocar veículo</value></data>
+  <data name="Reassign.VehicleChanged" xml:space="preserve"><value>Veículo da rota alterado.</value></data>
+  <data name="Reassign.VehicleHint" xml:space="preserve"><value>As paradas, a trilha e o motorista continuam na rota. Para levar também a fila do veículo e tirá-lo de serviço, use "Registrar quebra do veículo".</value></data>
+  <data name="Routing.AutoAssign" xml:space="preserve"><value>Distribuir os pedidos automaticamente ao serem feitos</value></data>
+  <data name="Routing.Distributed" xml:space="preserve"><value>{0} pedido(s) distribuído(s), {1} sem mudança, {2} sem rota possível.</value></data>
+  <data name="Routing.HideAreas" xml:space="preserve"><value>Ocultar áreas</value></data>
+  <data name="Routing.Match.District" xml:space="preserve"><value>bairro/cidade da rota</value></data>
+  <data name="Routing.Match.InsideArea" xml:space="preserve"><value>dentro da área</value></data>
+  <data name="Routing.Match.NearArea" xml:space="preserve"><value>a {0} da área</value></data>
+  <data name="Routing.Match.NearRoute" xml:space="preserve"><value>a {0} das paradas</value></data>
+  <data name="Routing.Match.None" xml:space="preserve"><value>sem como comparar</value></data>
+  <data name="Routing.Match.ZipRange" xml:space="preserve"><value>CEP da rota</value></data>
+  <data name="Routing.Redistribute" xml:space="preserve"><value>Redistribuir pedidos</value></data>
+  <data name="Routing.SettingsSaved" xml:space="preserve"><value>Regras de distribuição salvas.</value></data>
+  <data name="Routing.SettingsTitle" xml:space="preserve"><value>Distribuição dos pedidos</value></data>
+  <data name="Routing.ShowAreas" xml:space="preserve"><value>Mostrar áreas</value></data>
+  <data name="Routing.TieTolerance" xml:space="preserve"><value>Margem de empate</value></data>
+  <data name="Routing.TieToleranceHint" xml:space="preserve"><value>Rotas a até esta distância uma da outra contam como empate: vai para o veículo com menos pedidos.</value></data>
+  <data name="Transfer.AllToSubstitute" xml:space="preserve"><value>Todos para o substituto</value></data>
+  <data name="Transfer.Confirm" xml:space="preserve"><value>Transferir</value></data>
+  <data name="Transfer.ConfirmOutOfService" xml:space="preserve"><value>Transferir e tirar de serviço</value></data>
+  <data name="Transfer.DefaultReason" xml:space="preserve"><value>Quebra</value></data>
+  <data name="Transfer.Done" xml:space="preserve"><value>{0} rota(s) transferida(s), {1} desfeita(s), {2} pedido(s) movido(s).</value></data>
+  <data name="Transfer.NoOrders" xml:space="preserve"><value>Nenhum pedido na fila deste veículo.</value></data>
+  <data name="Transfer.NoSubstitutes" xml:space="preserve"><value>Nenhum outro veículo em serviço para assumir. Cadastre um veículo reserva ou volte um veículo ao serviço.</value></data>
+  <data name="Transfer.NoVehicle" xml:space="preserve"><value>Sem veículo</value></data>
+  <data name="Transfer.OnRun" xml:space="preserve"><value>em rota</value></data>
+  <data name="Transfer.Orders" xml:space="preserve"><value>Pedidos na fila ({0})</value></data>
+  <data name="Transfer.OutOfService" xml:space="preserve"><value>Tirar de serviço</value></data>
+  <data name="Transfer.PendingStops" xml:space="preserve"><value>{0} de {1} parada(s) pendente(s)</value></data>
+  <data name="Transfer.Reason" xml:space="preserve"><value>Motivo</value></data>
+  <data name="Transfer.Redistribute" xml:space="preserve"><value>Desfazer as rotas planejadas e distribuir os pedidos delas</value></data>
+  <data name="Transfer.RouteDistance" xml:space="preserve"><value>a {0} da rota</value></data>
+  <data name="Transfer.Runs" xml:space="preserve"><value>Rotas do veículo</value></data>
+  <data name="Transfer.Substitute" xml:space="preserve"><value>Veículo substituto</value></data>
+  <data name="Transfer.SubstituteHint" xml:space="preserve"><value>Assume as rotas (a carga). Reservas primeiro, depois as rotas mais próximas; o motorista vai junto se o substituto estiver sem motorista.</value></data>
+  <data name="Transfer.Suggested" xml:space="preserve"><value>Sugerido</value></data>
+  <data name="Transfer.SuggestionReason" xml:space="preserve"><value>Sugestão: {0}</value></data>
+  <data name="Transfer.Target" xml:space="preserve"><value>Destino</value></data>
+  <data name="Transfer.Title" xml:space="preserve"><value>Quebra / transferência: {0}</value></data>
+  <data name="Transfer.UseSuggestions" xml:space="preserve"><value>Rota mais próxima</value></data>
+  <data name="Vehicles.Actions" xml:space="preserve"><value>Ações do veículo</value></data>
+  <data name="Vehicles.AreaClear" xml:space="preserve"><value>Limpar área</value></data>
+  <data name="Vehicles.AreaEmpty" xml:space="preserve"><value>Nenhuma área desenhada: clique no mapa para marcar o primeiro ponto.</value></data>
+  <data name="Vehicles.AreaIncomplete" xml:space="preserve"><value>{0} ponto(s): marque pelo menos 3 para fechar a área.</value></data>
+  <data name="Vehicles.AreaPoints" xml:space="preserve"><value>Área com {0} pontos.</value></data>
+  <data name="Vehicles.LearnArea" xml:space="preserve"><value>Gerar pelo rastreador</value></data>
+  <data name="Vehicles.LearnAreaHint" xml:space="preserve"><value>Desenha a área em volta dos lugares onde o veículo parou para entregar nos últimos 7 dias, pelo histórico do rastreador. Confira e salve.</value></data>
+  <data name="Vehicles.LearnedArea" xml:space="preserve"><value>Área gerada com {0} paradas de entrega ({1} de {2} dias lidos). Confira no mapa e salve.</value></data>
+  <data name="Vehicles.LearnNoStops" xml:space="preserve"><value>Paradas de entrega insuficientes para uma área: {0} em {1} de {2} dias lidos.</value></data>
+  <data name="Vehicles.LearnPending" xml:space="preserve"><value>Faltam {0} dias: o rastreador libera 1 dia a cada 3 minutos; gere de novo depois para completar.</value></data>
+  <data name="Vehicles.AreaUndo" xml:space="preserve"><value>Desfazer</value></data>
+  <data name="Vehicles.BackInService" xml:space="preserve"><value>{0} voltou ao serviço.</value></data>
+  <data name="Vehicles.Breakdown" xml:space="preserve"><value>Registrar quebra / transferir</value></data>
+  <data name="Vehicles.ChangeDriver" xml:space="preserve"><value>Trocar motorista</value></data>
+  <data name="Vehicles.Color" xml:space="preserve"><value>Cor da rota</value></data>
+  <data name="Vehicles.CoverageArea" xml:space="preserve"><value>Área no mapa</value></data>
+  <data name="Vehicles.CoverageDistricts" xml:space="preserve"><value>{0} bairros/cidades</value></data>
+  <data name="Vehicles.CoverageHint" xml:space="preserve"><value>Cada pedido vai para o veículo com a rota mais próxima do endereço; com distâncias parecidas, para o que tem menos pedidos. Desenhe a área no mapa (clique para marcar os pontos, arraste para ajustar, clique num ponto para removê-lo) e/ou informe bairros, cidades e faixas de CEP.</value></data>
+  <data name="Vehicles.CoverageZipRanges" xml:space="preserve"><value>{0} faixa(s) de CEP</value></data>
+  <data name="Vehicles.Districts" xml:space="preserve"><value>Bairros e cidades atendidos</value></data>
+  <data name="Vehicles.DistrictsHint" xml:space="preserve"><value>Digite e tecle Enter (vários separados por vírgula).</value></data>
+  <data name="Vehicles.Name" xml:space="preserve"><value>Nome (opcional)</value></data>
+  <data name="Vehicles.NameHint" xml:space="preserve"><value>Aparece junto da placa: "Caminhão 03", "Rota Sul".</value></data>
+  <data name="Vehicles.NoCoverage" xml:space="preserve"><value>Sem área de cobertura: não recebe pedidos automaticamente</value></data>
+  <data name="Vehicles.NoDriver" xml:space="preserve"><value>Sem motorista</value></data>
+  <data name="Vehicles.OpenOrders" xml:space="preserve"><value>{0} pedido(s)</value></data>
+  <data name="Vehicles.OutOfService" xml:space="preserve"><value>Fora de serviço</value></data>
+  <data name="Vehicles.OutOfServiceSince" xml:space="preserve"><value>Fora de serviço desde {0}: {1}</value></data>
+  <data name="Vehicles.Reserve" xml:space="preserve"><value>Reserva</value></data>
+  <data name="Vehicles.ReserveHint" xml:space="preserve"><value>Não recebe pedidos automaticamente; é o primeiro sugerido quando outro veículo quebra.</value></data>
+  <data name="Vehicles.ReserveLabel" xml:space="preserve"><value>Veículo reserva</value></data>
+  <data name="Vehicles.ReserveNoArea" xml:space="preserve"><value>Reserva: assume a rota de um veículo parado</value></data>
+  <data name="Vehicles.ReturnToService" xml:space="preserve"><value>Voltar ao serviço</value></data>
+  <data name="Vehicles.TabCoverage" xml:space="preserve"><value>Rota e área de cobertura</value></data>
+  <data name="Vehicles.TabData" xml:space="preserve"><value>Veículo</value></data>
+  <data name="Vehicles.TransferLoad" xml:space="preserve"><value>Transferir carga</value></data>
+  <data name="Vehicles.ZipRanges" xml:space="preserve"><value>Faixas de CEP</value></data>
+  <data name="Vehicles.ZipRangesHint" xml:space="preserve"><value>Prefixo (ex.: 045) ou "04000-000 a 04999-999"; Enter para incluir.</value></data>
 </root>

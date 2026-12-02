@@ -23,6 +23,25 @@
                 </section>
 
                 <section class="ad-card">
+                    <h2 class="ad-card__title"><MudIcon Icon="@Icons.Material.Rounded.Event" Size="Size.Small" /> @L["Checkout.DeliveryDate"]</h2>
+                    <div class="ad-date-options" role="radiogroup" aria-label="@L["Checkout.DeliveryDate"]">
+                        @foreach (var date in _dates)
+                        {
+                            <button type="button" role="radio" aria-checked="@(date == _request.ScheduledDate ? "true" : "false")"
+                                    class="ad-date-option @(date == _request.ScheduledDate ? "is-selected" : null)"
+                                    title="@Fmt.LongDayAndDate(date)" @onclick="@(() => _request.ScheduledDate = date)">
+                                <span class="ad-date-option__day">@Fmt.ShortDay(date.DayOfWeek)</span>
+                                <span class="ad-date-option__date">@date.ToString("dd/MM", Fmt.Culture)</span>
+                            </button>
+                        }
+                    </div>
+                    @if (_request.ScheduledDate is { } scheduled && Schedule.CustomerCanCancel)
+                    {
+                        <p class="ad-muted ad-small mt-2">@L["Checkout.CancelUntil", Fmt.Deadline(Schedule.CancellationDeadline(scheduled))]</p>
+                    }
+                </section>
+
+                <section class="ad-card">
                     <h2 class="ad-card__title"><MudIcon Icon="@Icons.Material.Rounded.Payments" Size="Size.Small" /> @L["Checkout.Payment"]</h2>
 
                     @if (!Timings.Any())
@@ -79,6 +98,10 @@
                     <div class="ad-totals__grand"><dt>@L["Orders.Total"]</dt><dd>@Fmt.Money(Cart.Subtotal + Fee)</dd></div>
                 </dl>
                 <p class="ad-muted ad-small mt-2">@L["Checkout.PricesConfirmed"]</p>
+                @if (BelowMinimum)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@L["Cart.BelowMinimum", Fmt.Money(_profile!.MinimumOrderAmount ?? 0)]</MudAlert>
+                }
 
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" Size="Size.Large"
                            Class="mt-3" Disabled="@(!CanPlace)" OnClick="PlaceAsync"
@@ -98,9 +121,15 @@
     private static readonly PaymentMethod[] OnDeliveryMethods =
         [PaymentMethod.Pix, PaymentMethod.CreditCard, PaymentMethod.DebitCard, PaymentMethod.Cash];
 
+    /// <summary>How many of the next delivery days the customer can choose from.</summary>
+    private const int DateChoices = 8;
+
     private readonly PlaceOrderRequest _request = new();
     private MyProfileDto? _profile;
+    private IReadOnlyList<DateOnly> _dates = [];
     private bool _placing;
+
+    private DeliverySchedule Schedule => Store.Info.Schedule;
 
     private decimal Fee => Store.DeliveryFeeFor(Cart.Subtotal);
 
@@ -116,8 +145,11 @@
         }
     }
 
+    /// <summary>Below the customer's own minimum order (or the store's, which the profile carries when they have none).</summary>
+    private bool BelowMinimum => _profile is { MinimumOrderAmount: { } minimum } && minimum > 0 && Cart.Subtotal < minimum;
+
     private bool CanPlace =>
-        !_placing && !Cart.IsEmpty && Timings.Contains(_request.PaymentTiming) &&
+        !_placing && !Cart.IsEmpty && !BelowMinimum && Timings.Contains(_request.PaymentTiming) && _request.ScheduledDate is not null &&
         (_request.PaymentTiming != PaymentTiming.OnDelivery || _request.PaymentMethod is not null);
 
     protected override async Task OnInitializedAsync()
@@ -137,6 +169,11 @@
 
         _request.DeliveryAddress = _profile.Address.Clone();
         _request.PaymentTiming = Timings.FirstOrDefault(PaymentTiming.Prepaid);
+
+        // The store's next delivery days (the server checks the choice again).
+        await Store.EnsureLoadedAsync();
+        _dates = Schedule.Upcoming(DateOnly.FromDateTime(Store.Today), DateChoices);
+        _request.ScheduledDate = _dates.Count > 0 ? _dates[0] : null;
     }
 
     private void SelectTiming(PaymentTiming timing)

@@ -127,11 +127,9 @@ public sealed class CepResult
     [JsonPropertyName("erro")] public bool? NotFound { get; set; }
 }
 
-public sealed record GeocodeResult(double Latitude, double Longitude, string DisplayName);
-
 /// <summary>
-/// Address helpers that run in the browser (js/lookup.js): CEP lookup on ViaCEP and geocoding on
-/// OpenStreetMap Nominatim, so maps can place the customer without a paid API key.
+/// CEP lookup on ViaCEP, in the browser (js/lookup.js). Map positions come from the server (GeocodingApi):
+/// one geocoder, with the provider's rate limit and the city check, for the forms and the background worker.
 /// </summary>
 public sealed class AddressLookup(IJSRuntime js)
 {
@@ -152,25 +150,6 @@ public sealed class AddressLookup(IJSRuntime js)
             _module ??= await js.InvokeAsync<IJSObjectReference>("import", ModulePath);
             var result = await _module.InvokeAsync<CepResult?>("cep", digits);
             return result is null || result.NotFound == true ? null : result;
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
-        {
-            return null;
-        }
-    }
-
-    public async Task<GeocodeResult?> GeocodeAsync(AddressDto address)
-    {
-        var query = string.Join(", ", new[]
-        {
-            string.Join(" ", new[] { address.Street, address.Number }.Where(s => !string.IsNullOrWhiteSpace(s))),
-            address.District, address.City, address.State, "Brasil"
-        }.Where(s => !string.IsNullOrWhiteSpace(s)));
-
-        try
-        {
-            _module ??= await js.InvokeAsync<IJSObjectReference>("import", ModulePath);
-            return await _module.InvokeAsync<GeocodeResult?>("geocode", query, address.ZipCode);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or TaskCanceledException)
         {

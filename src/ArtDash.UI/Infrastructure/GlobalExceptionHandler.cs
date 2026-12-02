@@ -1,4 +1,4 @@
-using ArtDash.Domain.Common;
+﻿using ArtDash.Domain.Common;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -69,6 +69,8 @@ internal sealed class GlobalExceptionHandler(IProblemDetailsService problemDetai
             Problem(StatusCodes.Status409Conflict, "Registro em uso", "Este registro está em uso e não pode ser alterado desta forma."),
 
         DomainException => Problem(StatusCodes.Status422UnprocessableEntity, "Operação não permitida", exception.Message),
+
+        ExternalServiceException => Problem(StatusCodes.Status502BadGateway, "Serviço externo indisponível", exception.Message),
 
         BadHttpRequestException badRequest => Problem(badRequest.StatusCode, "Requisição inválida", badRequest.Message),
 

@@ -1,0 +1,531 @@
+﻿@page "/admin/rastreamento"
+@attribute [Authorize(Roles = AppRoles.Staff)]
+@implements IAsyncDisposable
+@inject TrackerApi Tracker
+@inject FleetApi Fleet
+@inject StoreState Store
+@inject RealtimeClient Realtime
+@inject UiActions Ui
+
+@*
+    Every vehicle of the company's tracker account (BMS Rastreamento), live and independent of delivery runs.
+    The server reads the tracker's online queue and pushes the changes through the hub (TrackerUpdated); a
+    vehicle on a run in progress links to it. Selecting a vehicle draws its path of the day. Every vehicle is
+    named by its driver (the run's, else the one linked to the vehicle, else the tracker's iButton), then the
+    vehicle's name or type and its plate.
+*@
+<div class="ad-page ad-page--wide">
+    <PageHeader Title="@L["Fleet.Title"]" Icon="@Icons.Material.Rounded.SatelliteAlt" Subtitle="@L["Fleet.Subtitle"]">
+        @if (_fleet is { Configured: true })
+        {
+            <MudButton Variant="Variant.Text" StartIcon="@(_showAreas ? Icons.Material.Rounded.LayersClear : Icons.Material.Rounded.Layers)"
+                       OnClick="ToggleAreasAsync">@(_showAreas ? L["Routing.HideAreas"] : L["Routing.ShowAreas"])</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.CenterFocusStrong" OnClick="FitAsync">@L["LiveMap.FitAll"]</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.Refresh" Disabled="_loading" OnClick="ReloadAsync">@L["Fleet.Refresh"]</MudButton>
+        }
+    </PageHeader>
+
+    @if (_fleet is null)
+    {
+        <LoadingScreen />
+    }
+    else if (!_fleet.Configured)
+    {
+        <section class="ad-card">
+            <EmptyState Icon="@Icons.Material.Rounded.SatelliteAlt" Title="@L["Fleet.NotConfigured"]" Text="@L["Fleet.NotConfiguredHint"]">
+                <AuthorizeView Roles="@AppRoles.Admin">
+                    <MudButton Href="/admin/configuracoes/rastreador" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false"
+                               StartIcon="@Icons.Material.Rounded.Settings">@L["Fleet.Configure"]</MudButton>
+                </AuthorizeView>
+            </EmptyState>
+        </section>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(_fleet.LastError))
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@L["Fleet.SyncError", _fleet.LastError]</MudAlert>
+        }
+
+        <div class="ad-fleet-stats" role="group" aria-label="@L["Fleet.FilterByStatus"]">
+            <button type="button" class="@StatClass(null)" aria-pressed="@Pressed(null)" @onclick="@(() => SetStatus(null))">
+                <strong>@_vehicles.Count</strong> @L["Fleet.All"]
+            </button>
+            @foreach (var status in Enum.GetValues<TrackerVehicleStatus>())
+            {
+                <button type="button" class="@StatClass(status)" aria-pressed="@Pressed(status)" @onclick="@(() => SetStatus(status))">
+                    <span class="@DotClass(status)"></span>
+                    <strong>@Count(status)</strong> @L.Enum(status)
+                </button>
+            }
+            @if (_fleet.SyncedAt is { } synced)
+            {
+                <span class="ad-muted ad-small ad-fleet-row__meta">@L["Fleet.SyncedAt", Fmt.Time(Store.ToLocal(synced))]</span>
+            }
+        </div>
+
+        <div class="ad-split ad-split--map">
+            <section class="ad-card ad-card--flush">
+                <LeafletMap @ref="_map" Markers="_markers" Areas="_areas" Height="calc(100vh - 290px)" AutoFit="false" Zoom="11"
+                            CenterLatitude="@Store.Info.Address?.Latitude" CenterLongitude="@Store.Info.Address?.Longitude" />
+                @if (Selected is { } selected)
+                {
+                    <div class="ad-pad ad-small ad-fleet-row__meta">
+                        <strong>@TitleOf(selected)</strong>
+                        @if (_loadingTrail)
+                        {
+                            <span class="ad-muted">@L["Fleet.TrailLoading"]</span>
+                        }
+                        else if (_trailPoints is { } points)
+                        {
+                            <span class="ad-muted">@(points > 1 ? L["Fleet.TrailToday", points] : L["Fleet.TrailEmpty"])</span>
+                        }
+                        <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Rounded.Close" OnClick="ClearSelectionAsync">@L["Fleet.HideTrail"]</MudButton>
+                    </div>
+                }
+            </section>
+
+            <aside class="ad-card ad-card--flush">
+                <div class="ad-fleet-search">
+                    <MudTextField T="string" @bind-Value="_search" Placeholder="@L["Fleet.Search"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Rounded.Search" Immediate="true"
+                                  DebounceInterval="250" Clearable="true" />
+                </div>
+                <div class="ad-scroll">
+                    @if (Visible.Count == 0)
+                    {
+                        <EmptyState Icon="@Icons.Material.Rounded.SatelliteAlt" Title="@L["Fleet.None"]"
+                                    Text="@(_vehicles.Count == 0 ? L["Fleet.NoneHint"] : L["Fleet.NoMatch"])" Class="ad-empty--compact" />
+                    }
+                    else
+                    {
+                        <div class="ad-rows">
+                            @foreach (var vehicle in Visible)
+                            {
+                                var status = StatusOf(vehicle);
+                                <div class="@RowClass(vehicle)" @onclick="@(() => SelectAsync(vehicle))">
+                                    <span class="ad-row__icon"><MudIcon Icon="@IconOf(vehicle)" /></span>
+                                    <span class="ad-row__main">
+                                        <strong>@(DriverOf(vehicle) ?? L["Fleet.NoDriver"])</strong>
+                                        <span class="ad-small ad-plate">@VehicleOf(vehicle)</span>
+                                        @if (SubtitleOf(vehicle) is { } subtitle)
+                                        {
+                                            <span class="ad-muted ad-small">@subtitle</span>
+                                        }
+                                        <span class="ad-fleet-row__meta ad-small">
+                                            <span class="@DotClass(status)"></span>
+                                            <span>@L.Enum(status)</span>
+                                            @if (vehicle.SpeedKmh is { } speed && speed > 0)
+                                            {
+                                                <span class="ad-muted">@L["Deliveries.Speed", Math.Round(speed)]</span>
+                                            }
+                                            @if (vehicle.RecordedAt is { } recordedAt)
+                                            {
+                                                <span class="@(status == TrackerVehicleStatus.Offline ? "ad-text-warning" : "ad-muted")">@SeenText(recordedAt)</span>
+                                            }
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(vehicle.Address))
+                                        {
+                                            <span class="ad-muted ad-small ad-fleet-row__address">@vehicle.Address</span>
+                                        }
+                                        @if (vehicle.DeliveryId is { } runId)
+                                        {
+                                            <a class="ad-link ad-small" href="@RunHref(runId)" @onclick:stopPropagation="true">@L["Fleet.OnRunShort", vehicle.DeliveryNumber ?? "—"]</a>
+                                        }
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Statuses age without new data (moving → offline): re-evaluate them this often.</summary>
+    private static readonly TimeSpan StatusRefresh = TimeSpan.FromSeconds(30);
+
+    private readonly Dictionary<string, TrackedVehicleDto> _vehicles = new(StringComparer.OrdinalIgnoreCase);
+    private TrackerFleetDto? _fleet;
+    private LeafletMap? _map;
+    private IReadOnlyList<MapMarker> _markers = [];
+    private IReadOnlyList<MapArea>? _areas;
+    private IReadOnlyList<VehicleDto>? _routes;
+    private bool _showAreas;
+    private TrackerVehicleStatus? _status;
+    private string? _search;
+    private string? _selectedId;
+    private bool _loadingTrail;
+    private int? _trailPoints;
+    private bool _loading;
+    private System.Threading.Timer? _timer;
+
+    private int OfflineAfter => _fleet?.OfflineAfterMinutes ?? 30;
+
+    private TrackedVehicleDto? Selected => _selectedId is not null && _vehicles.TryGetValue(_selectedId, out var vehicle) ? vehicle : null;
+
+    /// <summary>The list: status filter and search, moving vehicles first.</summary>
+    private List<TrackedVehicleDto> Visible => _vehicles.Values
+        .Where(v => _status is null || StatusOf(v) == _status)
+        .Where(MatchesSearch)
+        .OrderBy(v => (int)StatusOf(v))
+        .ThenBy(v => TitleOf(v), StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        Realtime.TrackerUpdated += OnTrackerUpdatedAsync;
+        await Realtime.EnsureStartedAsync();
+        _timer = new System.Threading.Timer(_ => _ = InvokeAsync(RefreshStatusesAsync), null, StatusRefresh, StatusRefresh);
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var fleet = await Ui.LoadAsync(() => Tracker.GetFleetAsync());
+        if (fleet is not null)
+        {
+            _fleet = fleet;
+            _vehicles.Clear();
+            foreach (var vehicle in fleet.Vehicles)
+            {
+                _vehicles[vehicle.TrackerId] = vehicle;
+            }
+
+            BuildMarkers();
+        }
+        else
+        {
+            // The API failed (already reported by a snackbar): show an empty, retryable page.
+            _fleet ??= new TrackerFleetDto { Configured = true };
+        }
+
+        _loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        if (Selected is { } selected)
+        {
+            await LoadTrailAsync(selected);
+        }
+    }
+
+    // ------------------------------------------------------------ map
+
+    private TrackerVehicleStatus StatusOf(TrackedVehicleDto vehicle) => vehicle.StatusAt(DateTime.UtcNow, OfflineAfter);
+
+    /// <summary>On the map: vehicles with a position that pass the status filter, and always the selected one.</summary>
+    private bool OnMap(TrackedVehicleDto vehicle) =>
+        vehicle.HasPosition && (_status is null || StatusOf(vehicle) == _status || IsSelected(vehicle));
+
+    private bool IsSelected(TrackedVehicleDto vehicle) =>
+        string.Equals(vehicle.TrackerId, _selectedId, StringComparison.OrdinalIgnoreCase);
+
+    private static string KeyOf(TrackedVehicleDto vehicle) => $"trk:{vehicle.TrackerId}";
+
+    private void BuildMarkers()
+    {
+        var markers = _vehicles.Values.Where(OnMap).Select(MarkerOf).ToList();
+        if (Store.Info.Address is { HasCoordinates: true } store)
+        {
+            markers.Add(new MapMarker("store", store.Latitude!.Value, store.Longitude!.Value, MapMarkerKinds.Store, null, Store.Info.Name));
+        }
+
+        _markers = markers;
+    }
+
+    private MapMarker MarkerOf(TrackedVehicleDto vehicle) =>
+        new(KeyOf(vehicle), vehicle.Latitude!.Value, vehicle.Longitude!.Value, MapMarkerKinds.Tracker(StatusOf(vehicle)),
+            ShortLabel(vehicle), PopupOf(vehicle), vehicle.Heading);
+
+    /// <summary>Moves, adds or hides (status filter) the markers of the given vehicles.</summary>
+    private async Task SyncMarkersAsync(IEnumerable<TrackedVehicleDto> vehicles)
+    {
+        if (_map is null)
+        {
+            return;
+        }
+
+        var list = vehicles.ToList();
+        await _map.UpsertMarkersAsync(list.Where(OnMap).Select(MarkerOf).ToList());
+        await _map.RemoveMarkersAsync(list.Where(v => !OnMap(v)).Select(KeyOf).ToList());
+    }
+
+    private Task OnTrackerUpdatedAsync(TrackerUpdateMessage message) => InvokeAsync(async () =>
+    {
+        if (_fleet is not { Configured: true })
+        {
+            return;
+        }
+
+        foreach (var vehicle in message.Vehicles)
+        {
+            _vehicles[vehicle.TrackerId] = vehicle;
+        }
+
+        _fleet = _fleet with { SyncedAt = message.SyncedAt, LastError = null };
+        await SyncMarkersAsync(message.Vehicles);
+
+        // The selected vehicle keeps drawing its path.
+        if (_map is not null && _trailPoints is not null &&
+            message.Vehicles.FirstOrDefault(IsSelected) is { HasPosition: true } moved)
+        {
+            await _map.AppendTrailAsync(new MapPoint(moved.Latitude!.Value, moved.Longitude!.Value));
+            _trailPoints++;
+        }
+
+        StateHasChanged();
+    });
+
+    private async Task RefreshStatusesAsync()
+    {
+        try
+        {
+            await SyncMarkersAsync(_vehicles.Values);
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSDisconnectedException or ObjectDisposedException)
+        {
+            // The circuit is going away; the timer is disposed with the page.
+        }
+    }
+
+    private void SetStatus(TrackerVehicleStatus? status)
+    {
+        _status = _status == status ? null : status;
+        BuildMarkers();
+    }
+
+    private Task FitAsync() => _map?.FitAsync() ?? Task.CompletedTask;
+
+    private async Task ToggleAreasAsync()
+    {
+        _showAreas = !_showAreas;
+        if (_showAreas && _routes is null)
+        {
+            _routes = await Ui.LoadAsync(() => Fleet.GetVehiclesAsync(onlyActive: true)) ?? [];
+        }
+
+        _areas = _showAreas
+            ? (_routes ?? []).Select(v => FleetText.Area(v, L)).Where(a => a is not null).Select(a => a!).ToList()
+            : [];
+    }
+
+    // ------------------------------------------------------------ selection and trail
+
+    private async Task SelectAsync(TrackedVehicleDto vehicle)
+    {
+        _selectedId = vehicle.TrackerId;
+        if (_map is not null && vehicle.HasPosition)
+        {
+            // Shown even when the status filter hides it: it is what the user picked.
+            await _map.UpsertMarkersAsync([MarkerOf(vehicle)]);
+            await _map.FocusAsync(vehicle.Latitude!.Value, vehicle.Longitude!.Value, 15, KeyOf(vehicle));
+        }
+
+        await LoadTrailAsync(vehicle);
+    }
+
+    private async Task LoadTrailAsync(TrackedVehicleDto vehicle)
+    {
+        _loadingTrail = true;
+        _trailPoints = null;
+        StateHasChanged();
+
+        var trail = await Ui.LoadAsync(() => Tracker.GetTrailAsync(vehicle.TrackerId));
+        _loadingTrail = false;
+
+        // The user picked another vehicle meanwhile.
+        if (!string.Equals(_selectedId, vehicle.TrackerId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var points = trail?.Select(p => new MapPoint(p.Latitude, p.Longitude)).ToList() ?? [];
+        _trailPoints = points.Count;
+        if (_map is not null)
+        {
+            await _map.ShowTrailAsync(points, fit: points.Count > 1);
+        }
+    }
+
+    private async Task ClearSelectionAsync()
+    {
+        _selectedId = null;
+        _trailPoints = null;
+        _loadingTrail = false;
+        if (_map is not null)
+        {
+            await _map.ShowTrailAsync([], fit: false);
+            await SyncMarkersAsync(_vehicles.Values);
+        }
+    }
+
+    // ------------------------------------------------------------ texts and styles
+
+    private int Count(TrackerVehicleStatus status) => _vehicles.Values.Count(v => StatusOf(v) == status);
+
+    private string StatClass(TrackerVehicleStatus? status) => _status == status ? "ad-fleet-stat is-active" : "ad-fleet-stat";
+
+    private string Pressed(TrackerVehicleStatus? status) => _status == status ? "true" : "false";
+
+    private static string DotClass(TrackerVehicleStatus status) => $"ad-tracker-dot ad-tracker-dot--{status.ToString().ToLowerInvariant()}";
+
+    private string RowClass(TrackedVehicleDto vehicle) =>
+        IsSelected(vehicle) ? "ad-row ad-row--select ad-row--top is-selected" : "ad-row ad-row--select ad-row--top";
+
+    private static string RunHref(Guid deliveryId) => $"/admin/entregas/{deliveryId}";
+
+    private static string IconOf(TrackedVehicleDto vehicle) =>
+        vehicle.VehicleType is { } type ? StatusStyles.Icon(type) : Icons.Material.Rounded.DirectionsCar;
+
+    /// <summary>The run's driver, else the one linked to the vehicle in ArtDash, else the tracker's (iButton).</summary>
+    private static string? DriverOf(TrackedVehicleDto vehicle) =>
+        !string.IsNullOrWhiteSpace(vehicle.DriverName) ? vehicle.DriverName
+        : !string.IsNullOrWhiteSpace(vehicle.TrackerDriverName) ? vehicle.TrackerDriverName
+        : null;
+
+    /// <summary>"Caminhão 03 · ABC-1D23" for a vehicle known to ArtDash; the tracker's description and plate otherwise.</summary>
+    private string VehicleOf(TrackedVehicleDto vehicle)
+    {
+        if (vehicle.VehicleId is not null)
+        {
+            return FleetText.Vehicle(L, vehicle.VehicleType, vehicle.VehicleName, vehicle.VehicleModel, vehicle.Plate);
+        }
+
+        var parts = new[] { vehicle.Description, FormatPlate(vehicle.Plate) }.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        return parts.Count == 0 ? $"#{vehicle.TrackerId}" : string.Join(" · ", parts);
+    }
+
+    /// <summary>"Carlos Silva · Caminhão 03 · ABC-1D23".</summary>
+    private string TitleOf(TrackedVehicleDto vehicle) =>
+        DriverOf(vehicle) is { } driver ? $"{driver} · {VehicleOf(vehicle)}" : VehicleOf(vehicle);
+
+    /// <summary>The tracker's fleet group (and its description, when ArtDash names the vehicle differently).</summary>
+    private static string? SubtitleOf(TrackedVehicleDto vehicle)
+    {
+        var parts = new List<string>();
+        if (vehicle.VehicleId is not null && !string.IsNullOrWhiteSpace(vehicle.Description) &&
+            !string.Equals(vehicle.Description, vehicle.VehicleName, StringComparison.OrdinalIgnoreCase))
+        {
+            parts.Add(vehicle.Description);
+        }
+
+        if (!string.IsNullOrWhiteSpace(vehicle.Fleet))
+        {
+            parts.Add(vehicle.Fleet);
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>The tag on the marker: driver's first name and plate.</summary>
+    private static string ShortLabel(TrackedVehicleDto vehicle)
+    {
+        var tag = FleetText.MarkerTag(DriverOf(vehicle), vehicle.Plate);
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            tag = vehicle.Description ?? $"#{vehicle.TrackerId}";
+        }
+
+        return tag.Length <= 22 ? tag : tag[..22];
+    }
+
+    private static string? FormatPlate(string? plate)
+    {
+        if (string.IsNullOrWhiteSpace(plate))
+        {
+            return null;
+        }
+
+        var normalized = new string(plate.Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        return normalized.Length == 7 ? $"{normalized[..3]}-{normalized[3..]}" : plate.Trim();
+    }
+
+    private string SeenText(DateTime recordedAtUtc)
+    {
+        var local = Store.ToLocal(recordedAtUtc);
+        return local.Date == Store.Today
+            ? L["Fleet.SeenAt", Fmt.Time(local), Fmt.Elapsed(DateTime.UtcNow - recordedAtUtc)]
+            : L["Fleet.SeenOn", Fmt.DateAndTime(local)];
+    }
+
+    private string PopupOf(TrackedVehicleDto vehicle)
+    {
+        var status = StatusOf(vehicle);
+        var lines = new List<string> { TitleOf(vehicle) };
+        if (SubtitleOf(vehicle) is { } subtitle)
+        {
+            lines.Add(subtitle);
+        }
+
+        var state = L.Enum(status);
+        if (vehicle.SpeedKmh is { } speed && speed > 0)
+        {
+            state += $" · {Math.Round(speed)} km/h";
+        }
+
+        if (vehicle.Ignition is { } ignition)
+        {
+            state += $" · {(ignition ? L["Fleet.IgnitionOn"] : L["Fleet.IgnitionOff"])}";
+        }
+
+        lines.Add(state);
+
+        if (vehicle.RecordedAt is { } recordedAt)
+        {
+            lines.Add(SeenText(recordedAt));
+        }
+
+        if (!string.IsNullOrWhiteSpace(vehicle.Address))
+        {
+            lines.Add(vehicle.Address);
+        }
+
+        if (vehicle.DeliveryNumber is { } run)
+        {
+            lines.Add(L["Fleet.OnRunShort", run]);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private bool MatchesSearch(TrackedVehicleDto vehicle)
+    {
+        if (string.IsNullOrWhiteSpace(_search))
+        {
+            return true;
+        }
+
+        var term = _search.Trim();
+        var plateTerm = new string(term.Where(char.IsAsciiLetterOrDigit).ToArray());
+
+        return (plateTerm.Length > 0 && vehicle.Plate is { } plate &&
+                new string(plate.Where(char.IsAsciiLetterOrDigit).ToArray()).Contains(plateTerm, StringComparison.OrdinalIgnoreCase))
+               || Contains(vehicle.Description, term)
+               || Contains(vehicle.Fleet, term)
+               || Contains(vehicle.TrackerDriverName, term)
+               || Contains(vehicle.DriverName, term)
+               || Contains(vehicle.VehicleName, term)
+               || Contains(vehicle.VehicleModel, term)
+               || Contains(vehicle.DeliveryNumber, term)
+               || Contains(vehicle.Address, term);
+    }
+
+    private static bool Contains(string? value, string term) =>
+        value is not null && value.Contains(term, StringComparison.OrdinalIgnoreCase);
+
+    public async ValueTask DisposeAsync()
+    {
+        Realtime.TrackerUpdated -= OnTrackerUpdatedAsync;
+        if (_timer is not null)
+        {
+            await _timer.DisposeAsync();
+        }
+    }
+}

@@ -5,6 +5,7 @@ global using ArtDash.Domain.Common;
 global using ArtDash.Domain.Customers;
 global using ArtDash.Domain.Deliveries;
 global using ArtDash.Domain.Identity;
+global using ArtDash.Domain.Loyalty;
 global using ArtDash.Domain.Orders;
 global using ArtDash.Domain.Payments;
 global using ArtDash.Domain.Tenants;

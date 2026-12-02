@@ -21,7 +21,7 @@
     else
     {
         <PageHeader Title="@L["Deliveries.RunNumber", _delivery.Number]" BackHref="/motorista"
-                    Subtitle="@($"{_delivery.VehiclePlate} · {_delivery.VehicleModel}")">
+                    Subtitle="@VehicleText">
             <Metadata>
                 <div class="ad-chips">
                     <StatusChip Text="@L.Enum(_delivery.Status)" Color="@StatusStyles.For(_delivery.Status)" Variant="Variant.Filled" />
@@ -59,6 +59,12 @@
             <section class="ad-card ad-card--flush">
                 <LeafletMap @ref="_map" Markers="_markers" Height="260px" />
             </section>
+
+            @if (RouteHref is { } route)
+            {
+                <MudButton Href="@route" Target="_blank" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true"
+                           StartIcon="@Icons.Material.Rounded.Route" Class="dr-route-link">@L["Driver.FullRoute", PendingCount]</MudButton>
+            }
         }
 
         <div class="dr-stops">
@@ -147,6 +153,21 @@
     private int Done => _delivery?.Stops.Count(s => s.Status != DeliveryStopStatus.Pending) ?? 0;
 
     private int Pending => _delivery?.Stops.Count(s => s.Status == DeliveryStopStatus.Pending) ?? 0;
+
+    private int PendingCount => Math.Min(Pending, 10);
+
+    private string VehicleText => _delivery is null
+        ? string.Empty
+        : FleetText.Vehicle(L, _delivery.VehicleType, _delivery.VehicleName, _delivery.VehicleModel, _delivery.VehiclePlate);
+
+    /// <summary>The pending stops in order, in Google Maps from where the phone is (up to 10 at a time).</summary>
+    private string? RouteHref => Pending < 2
+        ? null
+        : Fmt.RouteLink(_delivery!.Stops
+            .Where(s => s.Status == DeliveryStopStatus.Pending)
+            .OrderBy(s => s.Sequence)
+            .Select(s => s.Address)
+            .ToList());
 
     private Guid? NextStopId => _delivery?.Stops.Where(s => s.Status == DeliveryStopStatus.Pending).OrderBy(s => s.Sequence).FirstOrDefault()?.Id;
 

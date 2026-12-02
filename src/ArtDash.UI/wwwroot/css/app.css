@@ -939,6 +939,10 @@ body:has(.mud-layout) #app-splash {
     color: var(--mud-palette-warning);
 }
 
+.ad-text-primary {
+    color: var(--mud-palette-primary);
+}
+
 .ad-link {
     font-weight: 700;
     color: var(--mud-palette-primary);
@@ -1547,6 +1551,63 @@ a.ad-row:hover,
     min-width: 120px;
 }
 
+/* Loyalty programs (customer view): the score stands out on the right, the reward sits in a tinted box. */
+.ad-loyalty__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.ad-loyalty__head .ad-card__title {
+    margin-bottom: 2px;
+}
+
+.ad-loyalty__points {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    line-height: 1;
+    color: var(--mud-palette-primary);
+}
+
+.ad-loyalty__points strong {
+    font-size: 2.2rem;
+    font-weight: 800;
+}
+
+.ad-loyalty__points span {
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ad-muted-ink);
+}
+
+.ad-loyalty__rule {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 6px;
+    font-weight: 600;
+}
+
+.ad-loyalty__reward {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: var(--ad-r);
+    background: var(--ad-tint);
+}
+
+.ad-loyalty__reward .ad-progress {
+    flex: 1;
+}
+
 /* ===========================================================================
    Empty states and loading
    =========================================================================== */
@@ -1911,6 +1972,24 @@ a.ad-row:hover,
     font-size: 1rem;
 }
 
+/* Delivery date on the card: due today stands out, overdue is a warning. */
+.ad-board__tags > span.is-today {
+    font-weight: 700;
+    color: var(--mud-palette-primary);
+}
+
+.ad-board__tags > span.is-late {
+    font-weight: 700;
+    color: var(--mud-palette-error);
+}
+
+/* "Delivered today": closed cards, shown for reference. */
+.ad-board__card.is-done {
+    cursor: default;
+    box-shadow: none;
+    opacity: .85;
+}
+
 .ad-steps {
     display: flex;
     gap: 4px;
@@ -2199,6 +2278,49 @@ a.ad-row:hover,
     color: var(--mud-palette-primary);
 }
 
+/* Delivery date choice at checkout: the next delivery days as compact tiles. */
+.ad-date-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    gap: 8px;
+}
+
+.ad-date-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 6px;
+    border-radius: var(--ad-r);
+    background: var(--ad-surface);
+    border: 1.5px solid var(--ad-line);
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.ad-date-option:hover {
+    border-color: var(--ad-tint-strong);
+}
+
+.ad-date-option.is-selected {
+    border-color: var(--mud-palette-primary);
+    background: var(--ad-tint);
+    color: var(--mud-palette-primary);
+}
+
+.ad-date-option__day {
+    font-size: .72rem;
+    font-weight: 800;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.ad-date-option__date {
+    font-weight: 800;
+}
+
 /* --------------------------------- Cart lines ------------------------------ */
 
 .ad-line {
@@ -2427,6 +2549,149 @@ a.ad-row:hover,
     background: #1A73E8;
     border: 3px solid #fff;
     box-shadow: 0 0 0 6px rgba(26, 115, 232, .25);
+}
+
+/* Vehicles reported by the tracker (BMS): colour by status, arrow towards the heading when moving. */
+.ad-map-tracker,
+.ad-tracker-dot {
+    --ad-tracker-color: var(--ad-muted-ink);
+}
+
+.ad-map-tracker--moving,
+.ad-tracker-dot--moving {
+    --ad-tracker-color: var(--mud-palette-success);
+}
+
+.ad-map-tracker--idle,
+.ad-tracker-dot--idle {
+    --ad-tracker-color: var(--mud-palette-warning);
+}
+
+.ad-map-tracker--parked,
+.ad-tracker-dot--parked {
+    --ad-tracker-color: var(--mud-palette-info);
+}
+
+.ad-map-tracker {
+    background: none;
+    border: 0;
+}
+
+.ad-map-tracker__dot {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: #fff;
+    background: var(--ad-tracker-color);
+    border: 3px solid #fff;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .35);
+}
+
+.ad-map-tracker--offline .ad-map-tracker__dot {
+    opacity: .7;
+}
+
+.ad-map-tracker__dot svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+}
+
+.ad-map-tracker__arrow {
+    position: absolute;
+    inset: -11px;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.ad-map-tracker__arrow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    border-left: 7px solid transparent;
+    border-right: 7px solid transparent;
+    border-bottom: 11px solid var(--ad-tracker-color);
+}
+
+.ad-map-tracker .ad-map-vehicle__tag {
+    z-index: 2;
+}
+
+/* ===========================================================================
+   Live fleet (tracker): status filters and the vehicle list
+   =========================================================================== */
+
+.ad-tracker-dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--ad-tracker-color);
+}
+
+.ad-tracker-dot--offline {
+    opacity: .6;
+}
+
+.ad-fleet-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.ad-fleet-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--ad-line);
+    border-radius: 999px;
+    font: inherit;
+    font-size: .85rem;
+    color: inherit;
+    background: var(--ad-surface);
+    cursor: pointer;
+    transition: background-color .12s ease, border-color .12s ease;
+}
+
+.ad-fleet-stat:hover {
+    background: var(--ad-hover);
+}
+
+.ad-fleet-stat.is-active {
+    border-color: var(--mud-palette-primary);
+    background: var(--ad-tint);
+}
+
+.ad-fleet-stat strong {
+    font-weight: 800;
+}
+
+.ad-fleet-search {
+    padding: 12px 16px 4px;
+}
+
+.ad-fleet-row__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+
+.ad-fleet-row__address {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
 }
 
 /* ===========================================================================
@@ -2876,6 +3141,255 @@ a.ad-row:hover,
 
 .dr-stop__actions > .mud-button-root {
     flex: 1 1 140px;
+}
+
+/* ===========================================================================
+   Vehicle routes: coverage areas, route colours, breakdown transfer
+   =========================================================================== */
+
+.ad-inline-icon {
+    vertical-align: -3px;
+    margin-right: 2px;
+}
+
+.ad-link--button {
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ad-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.ad-pad-bottom {
+    padding-bottom: 14px;
+}
+
+.ad-option {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.ad-rows--compact .ad-row {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+/* A vehicle's route colour (data, not theme: each vehicle picks one). */
+.ad-route-dot {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+    box-shadow: 0 0 0 2px var(--ad-surface);
+}
+
+.ad-route-icon .mud-icon-root {
+    color: inherit;
+}
+
+.ad-route-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--ad-tint);
+    color: var(--ad-ink);
+    font-weight: 600;
+}
+
+.ad-route-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ad-route-legend__item {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border: 1px solid var(--ad-line);
+    border-radius: 999px;
+    background: var(--ad-surface);
+    color: var(--ad-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.ad-route-legend__item.is-selected {
+    border-color: var(--ad-primary);
+    background: var(--ad-tint);
+    font-weight: 700;
+}
+
+.ad-vehicle-chips {
+    margin-top: 4px;
+}
+
+.ad-plan-row__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ad-order-route {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ad-order-route > .mud-icon-root {
+    color: var(--mud-palette-primary);
+}
+
+.ad-routing-settings {
+    border-top: 1px solid var(--ad-line);
+}
+
+.ad-routing-settings .ad-section-title {
+    margin-top: 4px;
+}
+
+/* Vehicle dialog: colour swatches and the area toolbar */
+.ad-coverage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.ad-coverage-bar__tools {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.ad-swatches {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ad-swatch {
+    width: 26px;
+    height: 26px;
+    border: 2px solid var(--ad-surface);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--ad-line);
+    cursor: pointer;
+}
+
+.ad-swatch.is-selected {
+    box-shadow: 0 0 0 2px var(--ad-ink);
+}
+
+.ad-swatch:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.ad-map--rounded {
+    overflow: hidden;
+    border-radius: var(--ad-r);
+}
+
+.ad-address__map {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.ad-address__map .ad-map {
+    overflow: hidden;
+    border-radius: var(--ad-r);
+}
+
+/* Map editing: polygon vertices, midpoints, area tooltips */
+.ad-map--editing,
+.ad-map--editing .leaflet-interactive {
+    cursor: crosshair;
+}
+
+.ad-map-vertex {
+    background: none;
+    border: 0;
+}
+
+.ad-map-vertex__dot {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border: 3px solid;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+    cursor: grab;
+}
+
+.ad-map-vertex--mid .ad-map-vertex__dot {
+    border-width: 2px;
+    opacity: .7;
+    cursor: copy;
+}
+
+.ad-map-area-tip {
+    font-weight: 700;
+}
+
+/* Breakdown transfer dialog */
+.ad-transfer-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ad-transfer-head .ad-section-title {
+    margin: 0;
+}
+
+.ad-transfer-row {
+    align-items: center;
+}
+
+.ad-transfer-row__select {
+    flex: 0 1 240px;
+    min-width: 180px;
+}
+
+.ad-move-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.dr-route-link {
+    margin-top: 10px;
+}
+
+@media (max-width: 600px) {
+    .ad-transfer-row {
+        flex-wrap: wrap;
+    }
+
+    .ad-transfer-row__select {
+        flex-basis: 100%;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

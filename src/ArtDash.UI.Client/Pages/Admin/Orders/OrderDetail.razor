@@ -26,13 +26,17 @@
                     {
                         <StatusChip Text="@L["Receivables.Overdue"]" Color="Color.Error" Icon="@Icons.Material.Rounded.Warning" />
                     }
+                    @if (_order.IsRetroactive)
+                    {
+                        <StatusChip Text="@L["Orders.Retroactive"]" Icon="@Icons.Material.Rounded.History" Variant="Variant.Outlined" />
+                    }
                 </div>
             </Metadata>
             <ChildContent>
                 @foreach (var target in Targets)
                 {
-                    <MudButton Variant="Variant.Filled" Color="@StatusStyles.For(target)" DropShadow="false" Disabled="_busy"
-                               StartIcon="@StatusStyles.Icon(target)" OnClick="@(() => MoveAsync(target))">
+                    <MudButton Variant="@(target == OrderStatus.Delivered ? Variant.Outlined : Variant.Filled)" Color="@StatusStyles.For(target)"
+                               DropShadow="false" Disabled="_busy" StartIcon="@StatusStyles.Icon(target)" OnClick="@(() => MoveAsync(target))">
                         @L[$"Orders.MoveTo.{target}"]
                     </MudButton>
                 }
@@ -47,8 +51,12 @@
                     @if (_order.DeliveryId is { } deliveryId)
                     {
                         <MudMenuItem Href="@($"/admin/entregas/{deliveryId}")" Icon="@Icons.Material.Rounded.LocalShipping">@L["Orders.OpenDelivery", _order.DeliveryNumber ?? ""]</MudMenuItem>
+                        @if (OnPlannedRun)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Rounded.RemoveRoad" OnClick="RemoveFromRunAsync">@L["Orders.RemoveFromRun"]</MudMenuItem>
+                        }
                     }
-                    @if (StatusStyles.CanCancel(_order.Status, _order.DeliveryId is not null))
+                    @if (StatusStyles.CanCancel(_order.Status))
                     {
                         <MudMenuItem Icon="@Icons.Material.Rounded.Cancel" IconColor="Color.Error" OnClick="CancelAsync">@L["Orders.Cancel"]</MudMenuItem>
                     }
@@ -126,17 +134,98 @@
                     </dl>
                 </section>
 
+                <section class="ad-card">
+                    <h2 class="ad-card__title">@L["Orders.Delivery"]</h2>
+                    <div class="ad-order-route">
+                        <MudIcon Icon="@(_order.Status == OrderStatus.Delivered ? StatusStyles.Icon(OrderStatus.Delivered) : Icons.Material.Rounded.Event)" />
+                        <span class="ad-row__main">
+                            @if (_order.Status == OrderStatus.Delivered && _order.DeliveredAt is { } deliveredAt)
+                            {
+                                <strong>@L["Orders.DeliveredOn", Fmt.DateAndTime(Store.ToLocal(deliveredAt))]</strong>
+                            }
+                            else if (_order.ScheduledDate is { } scheduled)
+                            {
+                                <strong>@Fmt.LongDayAndDate(scheduled)</strong>
+                            }
+                            else
+                            {
+                                <strong class="ad-text-warning">@L["Orders.NoScheduledDate"]</strong>
+                            }
+                            @if (!IsClosed)
+                            {
+                                <span class="ad-muted ad-small">@CancelHint</span>
+                            }
+                        </span>
+                        @if (!IsClosed)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.EditCalendar" OnClick="RescheduleAsync">@L["Orders.Reschedule"]</MudButton>
+                        }
+                    </div>
+                </section>
+
+                <section class="ad-card">
+                    <h2 class="ad-card__title">@L["OrderVehicle.Title"]</h2>
+                    <div class="ad-order-route">
+                        <MudIcon Icon="@(_order.VehicleType is { } vehicleType ? StatusStyles.Icon(vehicleType) : Icons.Material.Rounded.NoCrash)" />
+                        <span class="ad-row__main">
+                            @if (_order.VehicleId is not null)
+                            {
+                                <strong>@FleetText.Vehicle(L, _order.VehicleType, _order.VehicleName, null, _order.VehiclePlate)</strong>
+                                <span class="ad-muted ad-small">@(_order.VehicleAssignedManually ? L["OrderVehicle.ChosenManually"] : L["OrderVehicle.ChosenAutomatically"])</span>
+                            }
+                            else
+                            {
+                                <strong class="ad-text-warning">@L["OrderVehicle.None"]</strong>
+                                <span class="ad-muted ad-small">@L["OrderVehicle.NoneHint"]</span>
+                            }
+                        </span>
+                        @if (!IsClosed)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.AltRoute" OnClick="ChangeVehicleAsync">@L["OrderVehicle.Change"]</MudButton>
+                        }
+                    </div>
+                </section>
+
                 <section class="ad-card ad-card--flush">
                     <h2 class="ad-card__title ad-card__title--pad">@L["Checkout.DeliveryAddress"]</h2>
                     <p class="ad-address-line ad-pad-x">@_order.DeliveryAddress.ToSingleLine()</p>
-                    @if (_order.DeliveryAddress.HasCoordinates)
+                    <p class="ad-pad-x ad-small @AccuracyClass">
+                        <MudIcon Icon="@AccuracyIcon" Size="Size.Small" Class="ad-inline-icon" />@AccuracyText
+                    </p>
+                    @if (_order.DeliveryAddress.HasCoordinates || _picking)
                     {
-                        <LeafletMap Markers="_markers" Height="220px" Zoom="15" />
+                        <LeafletMap @ref="_addressMap" Markers="_markers" Height="240px" Zoom="15" Ready="OnAddressMapReadyAsync" PinMoved="OnPinMoved"
+                                    CenterLatitude="@(_order.DeliveryAddress.Latitude ?? Store.Info.Address?.Latitude)"
+                                    CenterLongitude="@(_order.DeliveryAddress.Longitude ?? Store.Info.Address?.Longitude)" />
                     }
-                    <div class="ad-pad">
-                        <MudButton Href="@Fmt.DirectionsLink(_order.DeliveryAddress)" Target="_blank" Size="Size.Small" Variant="Variant.Text"
-                                   StartIcon="@Icons.Material.Rounded.Directions">@L["Orders.Directions"]</MudButton>
+                    @if (_picking)
+                    {
+                        <div class="ad-pad-x ad-small ad-muted mt-2">@L["Orders.PinHint"]</div>
+                    }
+                    <div class="ad-pad ad-actions">
+                        @if (_picking)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" StartIcon="@Icons.Material.Rounded.Save"
+                                       Disabled="@(_busy || _pin is null)" OnClick="SavePinAsync">@L["Orders.SavePin"]</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_busy" OnClick="CancelPinAsync">@L["Common.Cancel"]</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Href="@DirectionsHref" Target="_blank" Size="Size.Small" Variant="Variant.Text"
+                                       StartIcon="@Icons.Material.Rounded.Directions">@L["Orders.Directions"]</MudButton>
+                            @if (!IsClosed)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.EditLocationAlt"
+                                           Disabled="_busy" OnClick="StartPinAsync">@L["Orders.AdjustPin"]</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.TravelExplore"
+                                           Disabled="_busy" OnClick="RelocateAsync">@L["Orders.Relocate"]</MudButton>
+                            }
+                        }
                     </div>
+                    @if (!_picking)
+                    {
+                        <div class="ad-pad-x ad-pad-bottom ad-muted ad-small">@DirectionsOrigin</div>
+                    }
                 </section>
             </aside>
         </div>
@@ -148,11 +237,62 @@
 
     private OrderDto? _order;
     private IReadOnlyList<MapMarker> _markers = [];
+    private LeafletMap? _addressMap;
+    private bool _picking;
+    private MapPoint? _pin;
     private bool _busy;
+
+    private bool IsClosed => _order?.Status is OrderStatus.Delivered or OrderStatus.Cancelled;
+
+    private bool OnTheRoad => _order is { Status: OrderStatus.OutForDelivery, VehicleLatitude: not null, VehicleLongitude: not null };
+
+    /// <summary>
+    /// From the vehicle while the order is on the road, otherwise from the store: a link without an origin
+    /// starts at this computer's location, which is not where the truck leaves from.
+    /// </summary>
+    private string DirectionsHref => _order is null
+        ? string.Empty
+        : OnTheRoad
+            ? Fmt.DirectionsLink(_order.DeliveryAddress, _order.VehicleLatitude, _order.VehicleLongitude)
+            : Fmt.DirectionsLink(_order.DeliveryAddress, originAddress: Store.Info.Address);
+
+    private string DirectionsOrigin => OnTheRoad ? L["Orders.DirectionsFromVehicle"] : L["Orders.DirectionsFromStore"];
+
+    private string AccuracyText => _order?.DeliveryAddress switch
+    {
+        { HasCoordinates: false } => L["Address.NotOnMap"],
+        { Accuracy: LocationAccuracy.Manual } => L["Address.AccuracyManual"],
+        { Accuracy: LocationAccuracy.Street } => L["Address.AccuracyStreet"],
+        { Accuracy: LocationAccuracy.District } => L["Address.AccuracyDistrict"],
+        _ => L["Address.OnMap"]
+    };
+
+    private string AccuracyClass => _order?.DeliveryAddress is { HasCoordinates: false } or { Accuracy: LocationAccuracy.District or LocationAccuracy.Street }
+        ? "ad-text-warning"
+        : "ad-muted";
+
+    private string AccuracyIcon => _order?.DeliveryAddress switch
+    {
+        { HasCoordinates: false } => Icons.Material.Rounded.LocationOff,
+        { Accuracy: LocationAccuracy.District } => Icons.Material.Rounded.WrongLocation,
+        _ => Icons.Material.Rounded.LocationOn
+    };
 
     private IReadOnlyList<OrderStatus> Targets => _order is null
         ? []
-        : StatusStyles.ManualTargets(_order.Status, _order.PaymentTiming, _order.PaymentStatus, _order.DeliveryId is not null);
+        : StatusStyles.ManualTargets(_order.Status, _order.PaymentTiming, _order.PaymentStatus);
+
+    /// <summary>On a run that has not left: an order on the road follows its run instead.</summary>
+    private bool OnPlannedRun => _order is { DeliveryId: not null } && StatusStyles.CanCancel(_order.Status);
+
+    /// <summary>What the customer can still do about it (the store's cancellation deadline).</summary>
+    private string CancelHint => _order switch
+    {
+        { CustomerCanCancel: true, CustomerCancelDeadline: { } deadline } => L["Orders.CustomerCancelsUntil", Fmt.Deadline(Store.ToLocal(deadline))],
+        { CustomerCanCancel: true } => L["Orders.CustomerCancelsWhilePending"],
+        { CustomerCancelDeadline: { } deadline } => L["Orders.CustomerDeadlinePassed", Fmt.Deadline(Store.ToLocal(deadline))],
+        _ => L["Orders.CustomerCannotCancel"]
+    };
 
     private bool CanRegisterPayment => _order is { Status: not OrderStatus.Cancelled } && _order.Outstanding > 0;
 
@@ -166,31 +306,185 @@
     private async Task LoadAsync()
     {
         _order = await Ui.LoadAsync(() => Orders.GetAsync(Id)) ?? _order;
-        if (_order?.DeliveryAddress is { HasCoordinates: true } address)
+        BuildMarkers();
+    }
+
+    private void BuildMarkers()
+    {
+        var markers = new List<MapMarker>();
+        if (!_picking && _order?.DeliveryAddress is { HasCoordinates: true } address)
         {
-            var markers = new List<MapMarker>
-            {
-                new("destination", address.Latitude!.Value, address.Longitude!.Value, MapMarkerKinds.Destination, "★", _order.CustomerName)
-            };
-
-            if (Store.Info.Address is { HasCoordinates: true } store)
-            {
-                markers.Add(new MapMarker("store", store.Latitude!.Value, store.Longitude!.Value, MapMarkerKinds.Store, null, Store.Info.Name));
-            }
-
-            _markers = markers;
+            markers.Add(new MapMarker("destination", address.Latitude!.Value, address.Longitude!.Value, MapMarkerKinds.Destination, "★", _order.CustomerName));
         }
+
+        if (Store.Info.Address is { HasCoordinates: true } store)
+        {
+            markers.Add(new MapMarker("store", store.Latitude!.Value, store.Longitude!.Value, MapMarkerKinds.Store, null, Store.Info.Name));
+        }
+
+        if (OnTheRoad)
+        {
+            markers.Add(new MapMarker("vehicle", _order!.VehicleLatitude!.Value, _order.VehicleLongitude!.Value, MapMarkerKinds.Vehicle,
+                FleetText.Plate(_order.VehiclePlate)));
+        }
+
+        _markers = markers;
+    }
+
+    // ------------------------------------------------------------ vehicle and location
+
+    private async Task ChangeVehicleAsync()
+    {
+        var parameters = new DialogParameters<OrderVehicleDialog> { { x => x.OrderId, Id } };
+        var dialog = await Dialogs.ShowAsync<OrderVehicleDialog>(L["OrderVehicle.Title"], parameters, DialogServiceExtensions.Form());
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>A draggable pin, from the current position (or the store when there is none yet).</summary>
+    private async Task StartPinAsync()
+    {
+        _pin = null;
+        _picking = true;
+        BuildMarkers();
+
+        // Without a position the map is not on the page yet: OnAddressMapReadyAsync starts the picker.
+        if (_addressMap is not null && _order?.DeliveryAddress.HasCoordinates == true)
+        {
+            await StartPickerAsync();
+        }
+    }
+
+    private Task OnAddressMapReadyAsync() => _picking ? StartPickerAsync() : Task.CompletedTask;
+
+    private Task StartPickerAsync()
+    {
+        var address = _order?.DeliveryAddress;
+        var latitude = address?.Latitude ?? Store.Info.Address?.Latitude ?? -23.5505;
+        var longitude = address?.Longitude ?? Store.Info.Address?.Longitude ?? -46.6333;
+        return _addressMap?.PickPointAsync(latitude, longitude) ?? Task.CompletedTask;
+    }
+
+    private void OnPinMoved(MapPoint point) => _pin = point;
+
+    private async Task CancelPinAsync()
+    {
+        if (_addressMap is not null)
+        {
+            await _addressMap.StopPickPointAsync();
+        }
+
+        _picking = false;
+        _pin = null;
+        BuildMarkers();
+    }
+
+    private async Task SavePinAsync()
+    {
+        if (_order is null || _pin is null)
+        {
+            return;
+        }
+
+        var address = _order.DeliveryAddress.Clone();
+        address.Latitude = _pin.Latitude;
+        address.Longitude = _pin.Longitude;
+        address.Accuracy = LocationAccuracy.Manual;
+
+        _busy = true;
+        if (await Ui.RunAsync(() => Orders.UpdateAddressAsync(Id, address), L["Orders.PinSaved"]))
+        {
+            await CancelPinAsync();
+            await LoadAsync();
+        }
+
+        _busy = false;
+    }
+
+    /// <summary>Looks the address up again on the server (the pin is discarded first).</summary>
+    private async Task RelocateAsync()
+    {
+        if (_order is null)
+        {
+            return;
+        }
+
+        var address = _order.DeliveryAddress.Clone();
+        address.Latitude = null;
+        address.Longitude = null;
+        address.Accuracy = null;
+
+        _busy = true;
+        if (await Ui.RunAsync(() => Orders.UpdateAddressAsync(Id, address)))
+        {
+            await LoadAsync();
+            if (_order?.DeliveryAddress.HasCoordinates == true)
+            {
+                Ui.Success(L["Orders.Relocated"]);
+            }
+            else
+            {
+                Ui.Warning(L["Orders.NotRelocated"]);
+            }
+        }
+
+        _busy = false;
     }
 
     private async Task MoveAsync(OrderStatus target)
     {
+        if (_order is null)
+        {
+            return;
+        }
+
         _busy = true;
-        if (await Ui.RunAsync(() => Orders.ChangeStatusAsync(Id, target), L["Orders.Moved", L.Enum(target)]))
+        if (target == OrderStatus.Delivered)
+        {
+            if (await Dialogs.MarkDeliveredAsync(L["Orders.MoveTo.Delivered"], _order.Id, _order.Number, _order.Status, _order.DeliveryId is not null,
+                    _order.PlacedAt, _order.Outstanding, _order.PaymentTiming, _order.PaymentMethod))
+            {
+                await LoadAsync();
+            }
+        }
+        else if (await Ui.RunAsync(() => Orders.ChangeStatusAsync(Id, target), L["Orders.Moved", L.Enum(target)]))
         {
             await LoadAsync();
         }
 
         _busy = false;
+    }
+
+    private async Task RescheduleAsync()
+    {
+        var parameters = new DialogParameters<OrderScheduleDialog>
+        {
+            { x => x.OrderId, Id },
+            { x => x.Current, _order?.ScheduledDate }
+        };
+
+        var dialog = await Dialogs.ShowAsync<OrderScheduleDialog>(L["Orders.Reschedule"], parameters, DialogServiceExtensions.Form(MaxWidth.ExtraSmall));
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task RemoveFromRunAsync()
+    {
+        if (_order is null ||
+            !await Dialogs.ConfirmAsync(L["Orders.RemoveFromRun"], L["Orders.RemoveFromRunConfirm", _order.DeliveryNumber ?? ""],
+                L["Orders.RemoveFromRun"], L["Common.Back"], Color.Warning, Icons.Material.Rounded.RemoveRoad))
+        {
+            return;
+        }
+
+        if (await Ui.RunAsync(() => Orders.RemoveFromRunAsync(Id), L["Orders.RemovedFromRun"]))
+        {
+            await LoadAsync();
+        }
     }
 
     private async Task CancelAsync()

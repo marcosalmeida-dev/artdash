@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Adapters: EF Core (SQL Server), ASP.NET Core Identity + JWT, multi-tenancy resolution,
@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ArtDash.Application.Tests" />
+    <InternalsVisibleTo Include="ArtDash.Infrastructure.Tests" />
   </ItemGroup>
 
 </Project>

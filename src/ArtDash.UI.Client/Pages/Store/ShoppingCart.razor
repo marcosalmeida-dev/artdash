@@ -4,6 +4,7 @@
 @inject StoreState Store
 @inject StoreApi StoreApi
 @inject AuthSession Session
+@inject MeApi Me
 @inject NavigationManager Navigation
 
 <div class="ad-page ad-page--narrow">
@@ -66,7 +67,7 @@
                 }
                 @if (BelowMinimum)
                 {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@L["Cart.BelowMinimum", Fmt.Money(Store.Info.MinimumOrderAmount ?? 0)]</MudAlert>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@L["Cart.BelowMinimum", Fmt.Money(MinimumOrder ?? 0)]</MudAlert>
                 }
                 @if (Session.Principal.IsStaff())
                 {
@@ -92,11 +93,28 @@
             ? Store.Info.FreeDeliveryThreshold.Value - Cart.Subtotal
             : 0;
 
-    private bool BelowMinimum => Store.Info.MinimumOrderAmount is > 0 && Cart.Subtotal < Store.Info.MinimumOrderAmount;
+    // A signed-in customer may have their own minimum order (else the store's comes in the profile too).
+    private MyProfileDto? _profile;
+
+    private decimal? MinimumOrder => _profile is not null ? _profile.MinimumOrderAmount : Store.Info.MinimumOrderAmount;
+
+    private bool BelowMinimum => MinimumOrder is { } minimum && minimum > 0 && Cart.Subtotal < minimum;
 
     protected override async Task OnInitializedAsync()
     {
         Cart.Changed += OnCartChanged;
+
+        if (Session.Principal.IsCustomer())
+        {
+            try
+            {
+                _profile = await Me.GetProfileAsync();
+            }
+            catch (ApiException)
+            {
+                // The store's minimum still applies; the API checks the customer's when the order is placed.
+            }
+        }
 
         // Prices may have changed since the products went into the cart.
         try

@@ -32,11 +32,9 @@ internal sealed class GetDashboardQueryHandler(IApplicationDbContext db, ICurren
 
         var activeDeliveries = await db.Deliveries.CountAsync(d => d.Status == DeliveryStatus.InProgress, cancellationToken);
 
-        var openInvoiced = orders.Where(o => o.PaymentTiming == PaymentTiming.Invoiced
-                                             && o.Status != OrderStatus.Cancelled
-                                             && o.PaymentStatus != PaymentStatus.Paid);
-        var receivablesOpen = await openInvoiced.SumAsync(o => (decimal?)(o.Total - o.AmountPaid), cancellationToken) ?? 0m;
-        var overdue = openInvoiced.Where(o => o.DueDate < today);
+        var openReceivables = orders.OpenReceivables();
+        var receivablesOpen = await openReceivables.SumAsync(o => (decimal?)(o.Total - o.AmountPaid), cancellationToken) ?? 0m;
+        var overdue = openReceivables.Where(o => o.DueDate < today);
         var receivablesOverdue = await overdue.SumAsync(o => (decimal?)(o.Total - o.AmountPaid), cancellationToken) ?? 0m;
         var overdueCount = await overdue.CountAsync(cancellationToken);
 

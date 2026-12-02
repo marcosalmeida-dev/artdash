@@ -1,5 +1,6 @@
-using ArtDash.UI.Client.Auth;
+﻿using ArtDash.UI.Client.Auth;
 using ArtDash.UI.Client.Components.Common;
+using ArtDash.UI.Client.Components.Orders;
 using ArtDash.UI.Client.Services.Api;
 
 namespace ArtDash.UI.Client.Services;
@@ -107,6 +108,22 @@ public static class Fmt
 
     public static string Time(DateTime value) => value.ToString("HH:mm", Culture);
 
+    /// <summary>"Seg", "Sáb".</summary>
+    public static string ShortDay(DayOfWeek day)
+    {
+        var name = Culture.DateTimeFormat.GetAbbreviatedDayName(day).TrimEnd('.');
+        return name.Length == 0 ? name : char.ToUpper(name[0], Culture) + name[1..];
+    }
+
+    /// <summary>"Qui 04/12".</summary>
+    public static string ShortDayAndDate(DateOnly value) => $"{ShortDay(value.DayOfWeek)} {value.ToString("dd/MM", Culture)}";
+
+    /// <summary>"quinta-feira, 04/12/2026".</summary>
+    public static string LongDayAndDate(DateOnly value) => $"{Culture.DateTimeFormat.GetDayName(value.DayOfWeek)}, {Date(value)}";
+
+    /// <summary>"03/12 às 23:59".</summary>
+    public static string Deadline(DateTime local) => $"{local.ToString("dd/MM", Culture)} às {local.ToString("HH:mm", Culture)}";
+
     /// <summary>"agora", "8 min", "2 h 5 min", "3 d".</summary>
     public static string Elapsed(TimeSpan span) =>
         span.TotalMinutes < 1 ? "agora"
@@ -151,16 +168,59 @@ public static class Fmt
 
     public static string WhatsAppLink(string? phone) => $"https://wa.me/55{Digits(phone)}";
 
-    /// <summary>Opens navigation to an address in Google Maps (coordinates when known).</summary>
-    public static string DirectionsLink(AddressDto address) =>
-        address.HasCoordinates
-            ? $"https://www.google.com/maps/dir/?api=1&destination={address.Latitude!.Value.ToString(CultureInfo.InvariantCulture)},{address.Longitude!.Value.ToString(CultureInfo.InvariantCulture)}"
-            : $"https://www.google.com/maps/dir/?api=1&destination={Uri.EscapeDataString(address.ToSingleLine())}";
+    /// <summary>
+    /// Google Maps directions (driving) to an address: by its coordinates when known, otherwise by the address as a
+    /// map search reads it (no complement, no decorative separators). The origin is the given point (the vehicle
+    /// on the road) or address (the store); without one, Google starts at the device's location — right for the
+    /// driver's phone, wrong for the back office, which is why the admin screens always pass one.
+    /// </summary>
+    public static string DirectionsLink(AddressDto destination, double? originLatitude = null, double? originLongitude = null, AddressDto? originAddress = null)
+    {
+        var url = "https://www.google.com/maps/dir/?api=1&travelmode=driving";
+
+        var origin = originLatitude is { } lat && originLongitude is { } lng
+            ? LatLng(lat, lng)
+            : originAddress is { IsEmpty: false } store ? Place(store) : null;
+        if (origin is not null)
+        {
+            url += $"&origin={Uri.EscapeDataString(origin)}";
+        }
+
+        return url + $"&destination={Uri.EscapeDataString(Place(destination))}";
+    }
+
+    /// <summary>
+    /// The whole run in Google Maps from the device's location: the next stops as waypoints, in order (the apps
+    /// accept up to 9 waypoints; the rest is left for the next time the link is opened).
+    /// </summary>
+    public static string? RouteLink(IReadOnlyList<AddressDto> stops)
+    {
+        var located = stops.Where(s => !s.IsEmpty).Take(10).ToList();
+        if (located.Count == 0)
+        {
+            return null;
+        }
+
+        var url = $"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination={Uri.EscapeDataString(Place(located[^1]))}";
+        if (located.Count > 1)
+        {
+            url += $"&waypoints={Uri.EscapeDataString(string.Join('|', located.Take(located.Count - 1).Select(Place)))}";
+        }
+
+        return url;
+    }
 
     public static string WazeLink(AddressDto address) =>
         address.HasCoordinates
-            ? $"https://waze.com/ul?ll={address.Latitude!.Value.ToString(CultureInfo.InvariantCulture)},{address.Longitude!.Value.ToString(CultureInfo.InvariantCulture)}&navigate=yes"
-            : $"https://waze.com/ul?q={Uri.EscapeDataString(address.ToSingleLine())}&navigate=yes";
+            ? $"https://waze.com/ul?ll={LatLng(address.Latitude!.Value, address.Longitude!.Value)}&navigate=yes"
+            : $"https://waze.com/ul?q={Uri.EscapeDataString(address.ToSearchQuery())}&navigate=yes";
+
+    /// <summary>A place for a map link: "lat,lng" when known, else the searchable address.</summary>
+    private static string Place(AddressDto address) =>
+        address.HasCoordinates ? LatLng(address.Latitude!.Value, address.Longitude!.Value) : address.ToSearchQuery();
+
+    private static string LatLng(double latitude, double longitude) =>
+        $"{latitude.ToString("0.######", CultureInfo.InvariantCulture)},{longitude.ToString("0.######", CultureInfo.InvariantCulture)}";
 }
 
 /// <summary>One color and icon per status, used by every chip, card and timeline.</summary>
@@ -250,18 +310,23 @@ public static class StatusStyles
         OrderStatus.ReadyForDelivery, OrderStatus.OutForDelivery, OrderStatus.Delivered
     ];
 
-    /// <summary>Status changes staff can make by hand (driver-recorded ones excluded) — mirrors Order.MoveTo.</summary>
-    public static IReadOnlyList<OrderStatus> ManualTargets(OrderStatus current, PaymentTiming timing, PaymentStatus payment, bool inDelivery) =>
+    /// <summary>
+    /// Status changes staff can make by hand — mirrors Order.MoveTo, plus Delivered (Order.RecordDelivery, through
+    /// the "mark as delivered" dialog). Out for delivery is set only by the driver's run.
+    /// </summary>
+    public static IReadOnlyList<OrderStatus> ManualTargets(OrderStatus current, PaymentTiming timing, PaymentStatus payment) =>
         current switch
         {
-            OrderStatus.Pending when timing != PaymentTiming.Prepaid || payment == PaymentStatus.Paid => [OrderStatus.Confirmed],
-            OrderStatus.Confirmed => [OrderStatus.Preparing, OrderStatus.ReadyForDelivery],
-            OrderStatus.Preparing => [OrderStatus.ReadyForDelivery],
+            OrderStatus.Pending when timing != PaymentTiming.Prepaid || payment == PaymentStatus.Paid => [OrderStatus.Confirmed, OrderStatus.Delivered],
+            OrderStatus.Confirmed => [OrderStatus.Preparing, OrderStatus.ReadyForDelivery, OrderStatus.Delivered],
+            OrderStatus.Preparing => [OrderStatus.ReadyForDelivery, OrderStatus.Delivered],
+            OrderStatus.ReadyForDelivery or OrderStatus.OutForDelivery => [OrderStatus.Delivered],
             _ => []
         };
 
-    public static bool CanCancel(OrderStatus current, bool inDelivery) =>
-        current is not (OrderStatus.OutForDelivery or OrderStatus.Delivered or OrderStatus.Cancelled) && !inDelivery;
+    /// <summary>Staff cancels any order that has not left; one on a planned run comes off it.</summary>
+    public static bool CanCancel(OrderStatus current) =>
+        current is not (OrderStatus.OutForDelivery or OrderStatus.Delivered or OrderStatus.Cancelled);
 }
 
 /// <summary>Dialog shortcuts.</summary>
@@ -312,6 +377,27 @@ public static class DialogServiceExtensions
         var dialog = await dialogs.ShowAsync<TextPromptDialog>(title, parameters, SmallDialog);
         var result = await dialog.Result;
         return result is { Canceled: false, Data: string text } ? text : null;
+    }
+
+    /// <summary>"Mark as delivered" (board and order page). True when the delivery was recorded.</summary>
+    public static async Task<bool> MarkDeliveredAsync(
+        this IDialogService dialogs, string title, Guid orderId, string number, OrderStatus status, bool onRun, DateTime placedAt,
+        decimal outstanding, PaymentTiming timing, PaymentMethod? method)
+    {
+        var parameters = new DialogParameters<MarkDeliveredDialog>
+        {
+            { x => x.OrderId, orderId },
+            { x => x.OrderNumber, number },
+            { x => x.Status, status },
+            { x => x.OnRun, onRun },
+            { x => x.PlacedAt, placedAt },
+            { x => x.Outstanding, outstanding },
+            { x => x.PaymentTiming, timing },
+            { x => x.SuggestedMethod, method }
+        };
+
+        var dialog = await dialogs.ShowAsync<MarkDeliveredDialog>(title, parameters, Form(MaxWidth.Small));
+        return await dialog.Result is { Canceled: false };
     }
 
     public static DialogOptions Form(MaxWidth width = MaxWidth.Small) => new()

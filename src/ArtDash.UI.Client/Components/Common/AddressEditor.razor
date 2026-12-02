@@ -1,9 +1,13 @@
-@inject AddressLookup Lookup
+﻿@inject AddressLookup Lookup
+@inject GeocodingApi Geocoding
+@inject StoreState Store
 
 @*
-    Brazilian address form bound to an AddressDto (edited in place). The CEP fills street, district, city
-    and state (ViaCEP); "Localizar no mapa" geocodes the address (OpenStreetMap) so it shows on the
-    delivery maps.
+    Brazilian address form bound to an AddressDto (edited in place). The CEP fills street, district, city and
+    state (ViaCEP). The map position comes from the server's geocoder (the same that fills in missing positions
+    in the background): it is looked up as soon as the address is complete, forgotten whenever the street,
+    number, district, city or state change (an old pin on a new address is worse than none), and can be placed
+    by hand on the map — the most reliable position, kept as "ajustada manualmente".
 *@
 <div class="ad-address">
     <MudGrid Spacing="2">
@@ -17,12 +21,12 @@
                           OnAdornmentClick="SearchCepAsync" />
         </MudItem>
         <MudItem xs="12" sm="8">
-            <MudTextField T="string" @bind-Value="Address.Street" @bind-Value:after="NotifyAsync" Label="@L["Address.Street"]"
+            <MudTextField T="string" @bind-Value="Address.Street" @bind-Value:after="OnPlaceChangedAsync" Label="@L["Address.Street"]"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="Required"
                           RequiredError="@L["Validation.Required"]" ReadOnly="ReadOnly" MaxLength="150" />
         </MudItem>
         <MudItem xs="4" sm="3">
-            <MudTextField T="string" @bind-Value="Address.Number" @bind-Value:after="NotifyAsync" Label="@L["Address.Number"]"
+            <MudTextField T="string" @bind-Value="Address.Number" @bind-Value:after="OnPlaceChangedAsync" Label="@L["Address.Number"]"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="Required"
                           RequiredError="@L["Validation.Required"]" ReadOnly="ReadOnly" MaxLength="20" />
         </MudItem>
@@ -31,12 +35,12 @@
                           Variant="Variant.Outlined" Margin="Margin.Dense" ReadOnly="ReadOnly" MaxLength="100" />
         </MudItem>
         <MudItem xs="12" sm="4">
-            <MudTextField T="string" @bind-Value="Address.District" @bind-Value:after="NotifyAsync" Label="@L["Address.District"]"
+            <MudTextField T="string" @bind-Value="Address.District" @bind-Value:after="OnPlaceChangedAsync" Label="@L["Address.District"]"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="Required"
                           RequiredError="@L["Validation.Required"]" ReadOnly="ReadOnly" MaxLength="100" />
         </MudItem>
         <MudItem xs="8" sm="9">
-            <MudTextField T="string" @bind-Value="Address.City" @bind-Value:after="NotifyAsync" Label="@L["Address.City"]"
+            <MudTextField T="string" @bind-Value="Address.City" @bind-Value:after="OnPlaceChangedAsync" Label="@L["Address.City"]"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="Required"
                           RequiredError="@L["Validation.Required"]" ReadOnly="ReadOnly" MaxLength="100" />
         </MudItem>
@@ -50,25 +54,31 @@
     @if (ShowCoordinates)
     {
         <div class="ad-address__geo">
-            @if (Address.HasCoordinates)
-            {
-                <MudIcon Icon="@Icons.Material.Rounded.LocationOn" Color="Color.Success" Size="Size.Small" />
-                <span>@L["Address.OnMap"]</span>
-            }
-            else
-            {
-                <MudIcon Icon="@Icons.Material.Rounded.LocationOff" Color="Color.Warning" Size="Size.Small" />
-                <span>@L["Address.NotOnMap"]</span>
-            }
+            <MudIcon Icon="@GeoIcon" Color="@GeoColor" Size="Size.Small" />
+            <span>@GeoText</span>
 
             @if (!ReadOnly)
             {
                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
-                           StartIcon="@Icons.Material.Rounded.TravelExplore" Disabled="_geocoding" OnClick="GeocodeAsync">
+                           StartIcon="@Icons.Material.Rounded.TravelExplore" Disabled="@(_geocoding || !CanLocate)" OnClick="LocateAsync">
                     @(_geocoding ? L["Address.Locating"] : L["Address.Locate"])
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                           StartIcon="@(_picking ? Icons.Material.Rounded.Check : Icons.Material.Rounded.EditLocationAlt)" OnClick="TogglePickerAsync">
+                    @(_picking ? L["Address.PinDone"] : L["Address.AdjustPin"])
                 </MudButton>
             }
         </div>
+
+        @if (_picking)
+        {
+            <div class="ad-address__map">
+                <LeafletMap @ref="_map" Height="240px" Zoom="16" Ready="StartPickerAsync" PinMoved="OnPinMovedAsync" Class="ad-map--rounded"
+                            CenterLatitude="@(Address.Latitude ?? Store.Info.Address?.Latitude)"
+                            CenterLongitude="@(Address.Longitude ?? Store.Info.Address?.Longitude)" />
+                <span class="ad-muted ad-small">@L["Address.PinHint"]</span>
+            </div>
+        }
     }
 </div>
 
@@ -82,8 +92,40 @@
     [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public bool ShowCoordinates { get; set; } = true;
 
+    private LeafletMap? _map;
     private bool _searchingCep;
     private bool _geocoding;
+    private bool _notFound;
+    private bool _picking;
+    private string? _lastLookup;
+
+    /// <summary>Enough to look up: street, city and state (the number makes it exact).</summary>
+    private bool CanLocate =>
+        !string.IsNullOrWhiteSpace(Address.Street) && !string.IsNullOrWhiteSpace(Address.City) && !string.IsNullOrWhiteSpace(Address.State);
+
+    private string GeoText => Address switch
+    {
+        { HasCoordinates: false } when _notFound => L["Address.NotFound"],
+        { HasCoordinates: false } => L["Address.NotOnMap"],
+        { Accuracy: LocationAccuracy.Manual } => L["Address.AccuracyManual"],
+        { Accuracy: LocationAccuracy.Street } => L["Address.AccuracyStreet"],
+        { Accuracy: LocationAccuracy.District } => L["Address.AccuracyDistrict"],
+        _ => L["Address.OnMap"]
+    };
+
+    private string GeoIcon => Address switch
+    {
+        { HasCoordinates: false } => Icons.Material.Rounded.LocationOff,
+        { Accuracy: LocationAccuracy.District } => Icons.Material.Rounded.WrongLocation,
+        _ => Icons.Material.Rounded.LocationOn
+    };
+
+    private Color GeoColor => Address switch
+    {
+        { HasCoordinates: false } => Color.Warning,
+        { Accuracy: LocationAccuracy.District or LocationAccuracy.Street } => Color.Warning,
+        _ => Color.Success
+    };
 
     private async Task OnZipCodeChanged(string? value)
     {
@@ -96,10 +138,18 @@
         }
     }
 
-    private Task OnStateChanged(string? value)
+    private async Task OnStateChanged(string? value)
     {
         Address.State = (value ?? string.Empty).Trim().ToUpperInvariant();
-        return NotifyAsync();
+        await OnPlaceChangedAsync();
+    }
+
+    /// <summary>Street, number, district, city or state changed: the old pin no longer applies.</summary>
+    private async Task OnPlaceChangedAsync()
+    {
+        ClearLocation();
+        await NotifyAsync();
+        await AutoLocateAsync();
     }
 
     private async Task SearchCepAsync()
@@ -124,9 +174,9 @@
             Address.State = result.State ?? Address.State;
 
             // A new CEP means the old pin is probably wrong.
-            Address.Latitude = null;
-            Address.Longitude = null;
+            ClearLocation();
             await NotifyAsync();
+            await AutoLocateAsync();
         }
         finally
         {
@@ -134,23 +184,94 @@
         }
     }
 
+    /// <summary>Once the address has a number, it is looked up quietly (once per distinct address).</summary>
+    private async Task AutoLocateAsync()
+    {
+        if (ReadOnly || !ShowCoordinates || Address.HasCoordinates || !CanLocate || string.IsNullOrWhiteSpace(Address.Number))
+        {
+            return;
+        }
+
+        var key = Address.ToSearchQuery();
+        if (key == _lastLookup)
+        {
+            return;
+        }
+
+        await GeocodeAsync();
+    }
+
+    private Task LocateAsync() => GeocodeAsync();
+
     private async Task GeocodeAsync()
     {
+        if (_geocoding)
+        {
+            return;
+        }
+
         _geocoding = true;
+        _notFound = false;
+        _lastLookup = Address.ToSearchQuery();
         try
         {
-            var result = await Lookup.GeocodeAsync(Address);
-            if (result is not null)
+            var result = await Geocoding.FindAsync(Address);
+            if (result is null)
             {
-                Address.Latitude = Math.Round(result.Latitude, 6);
-                Address.Longitude = Math.Round(result.Longitude, 6);
-                await NotifyAsync();
+                _notFound = true;
+                return;
             }
+
+            Address.Latitude = result.Latitude;
+            Address.Longitude = result.Longitude;
+            Address.Accuracy = result.Accuracy;
+            await NotifyAsync();
+
+            if (_picking && _map is not null)
+            {
+                await _map.PickPointAsync(result.Latitude, result.Longitude);
+            }
+        }
+        catch (ApiException)
+        {
+            // Lookup unavailable (offline, rate limit): the address can still be saved and placed by hand.
+            _notFound = true;
         }
         finally
         {
             _geocoding = false;
         }
+    }
+
+    private async Task TogglePickerAsync()
+    {
+        if (_picking && _map is not null)
+        {
+            await _map.StopPickPointAsync();
+        }
+
+        _picking = !_picking;
+    }
+
+    private Task StartPickerAsync() =>
+        _map?.PickPointAsync(
+            Address.Latitude ?? Store.Info.Address?.Latitude ?? -23.5505,
+            Address.Longitude ?? Store.Info.Address?.Longitude ?? -46.6333) ?? Task.CompletedTask;
+
+    private async Task OnPinMovedAsync(MapPoint point)
+    {
+        Address.Latitude = point.Latitude;
+        Address.Longitude = point.Longitude;
+        Address.Accuracy = LocationAccuracy.Manual;
+        _notFound = false;
+        await NotifyAsync();
+    }
+
+    private void ClearLocation()
+    {
+        Address.Latitude = null;
+        Address.Longitude = null;
+        Address.Accuracy = null;
     }
 
     private Task NotifyAsync() => AddressChanged.InvokeAsync(Address);

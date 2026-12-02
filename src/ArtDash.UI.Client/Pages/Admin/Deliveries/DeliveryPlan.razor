@@ -1,15 +1,23 @@
-@page "/admin/entregas/nova"
+﻿@page "/admin/entregas/nova"
 @attribute [Authorize(Roles = AppRoles.Staff)]
 @inject DeliveriesApi Deliveries
 @inject OrdersApi Orders
 @inject FleetApi Fleet
+@inject RoutingApi Routing
 @inject StoreState Store
 @inject UiActions Ui
 @inject NavigationManager Navigation
 
-@* Plans a run: one driver, one vehicle, the orders in the order they will be visited. *@
-<div class="ad-page">
-    <PageHeader Title="@L["Plan.Title"]" Icon="@Icons.Material.Rounded.AddRoad" BackHref="/admin/entregas" Subtitle="@L["Plan.Subtitle"]" />
+@*
+    Plans a run vehicle first: picking the vehicle brings its driver and its queue (the orders on its route,
+    already in a suggested visiting order). Orders without a vehicle, or on another vehicle's route, can be
+    added as well — they move to this vehicle when the run is created. The map shows the vehicle's coverage
+    area and the planned path from the store.
+*@
+<div class="ad-page ad-page--wide">
+    <PageHeader Title="@L["Plan.Title"]" Icon="@Icons.Material.Rounded.AddRoad" BackHref="/admin/entregas" Subtitle="@L["Plan.Subtitle"]">
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Rounded.AltRoute" Disabled="_busy" OnClick="DistributeAsync">@L["Plan.Distribute"]</MudButton>
+    </PageHeader>
 
     @if (_orders is null)
     {
@@ -20,22 +28,54 @@
         <div class="ad-split ad-split--wide">
             <div class="ad-stack">
                 <section class="ad-card ad-card--flush">
-                    <h2 class="ad-card__title ad-card__title--pad">@L["Plan.Orders", _orders.Count]</h2>
-                    @if (_orders.Count == 0)
+                    <div class="ad-card__head ad-pad">
+                        <h2 class="ad-card__title">@L["Plan.Orders", _orders.Count]</h2>
+                        <MudToggleGroup T="PlanFilter" Value="_filter" ValueChanged="SetFilter" Color="Color.Primary" Size="Size.Small" Class="ad-toggle">
+                            @if (SelectedVehicle is not null)
+                            {
+                                <MudToggleItem Value="PlanFilter.Vehicle" Text="@L["Plan.FilterVehicle", CountFor(PlanFilter.Vehicle)]" />
+                            }
+                            <MudToggleItem Value="PlanFilter.Unassigned" Text="@L["Plan.FilterUnassigned", CountFor(PlanFilter.Unassigned)]" />
+                            <MudToggleItem Value="PlanFilter.All" Text="@L["Plan.FilterAll", CountFor(PlanFilter.All)]" />
+                        </MudToggleGroup>
+                    </div>
+                    @if (VisibleOrders.Count == 0)
                     {
                         <EmptyState Icon="@Icons.Material.Rounded.Inventory" Title="@L["Plan.NoOrders"]" Text="@L["Plan.NoOrdersHint"]" Class="ad-empty--compact" />
                     }
                     else
                     {
                         <div class="ad-rows">
-                            @foreach (var order in _orders)
+                            @foreach (var order in VisibleOrders)
                             {
                                 var sequence = _selected.IndexOf(order.OrderId) + 1;
                                 <div class="ad-row ad-row--select @(sequence > 0 ? "is-selected" : null)" @onclick="@(() => Toggle(order))">
                                     <span class="ad-seq">@(sequence > 0 ? sequence.ToString() : "")</span>
                                     <span class="ad-row__main">
                                         <strong>#@order.Number · @order.CustomerName</strong>
-                                        <span class="ad-muted ad-small">@order.District · @order.City · @Fmt.Weight(order.TotalWeightKg)</span>
+                                        <span class="ad-muted ad-small">@Place(order) · @Fmt.Weight(order.TotalWeightKg)</span>
+                                        <span class="ad-small ad-plan-row__meta">
+                                            @if (order.ScheduledDate is { } scheduled)
+                                            {
+                                                <span class="@DateClass(scheduled)"><MudIcon Icon="@Icons.Material.Rounded.Event" Size="Size.Small" Class="ad-inline-icon" />@Fmt.ShortDayAndDate(scheduled)</span>
+                                            }
+                                            @if (VehicleOf(order) is { } vehicle && vehicle.Id != _request.VehicleId)
+                                            {
+                                                <span class="ad-route-tag"><span class="ad-route-dot" style="@DotStyle(vehicle)"></span>@FleetText.Vehicle(L, vehicle)</span>
+                                            }
+                                            else if (order.VehicleId is null)
+                                            {
+                                                <span class="ad-text-warning">@L["Plan.NoVehicle"]</span>
+                                            }
+                                            @if (order.Latitude is null)
+                                            {
+                                                <span class="ad-text-warning"><MudIcon Icon="@Icons.Material.Rounded.LocationOff" Size="Size.Small" Class="ad-inline-icon" />@L["Plan.NoLocation"]</span>
+                                            }
+                                            else if (order.Accuracy is LocationAccuracy.District)
+                                            {
+                                                <span class="ad-text-warning"><MudIcon Icon="@Icons.Material.Rounded.WrongLocation" Size="Size.Small" Class="ad-inline-icon" />@L["Plan.ApproximateLocation"]</span>
+                                            }
+                                        </span>
                                     </span>
                                     <StatusChip Text="@L.Enum(order.Status)" Color="@StatusStyles.For(order.Status)" />
                                     <span class="ad-row__side"><strong>@Fmt.Money(order.Total)</strong><span class="ad-muted ad-small">@L.Enum(order.PaymentTiming)</span></span>
@@ -54,19 +94,38 @@
                     }
                 </section>
 
-                @if (_markers.Count > 0)
-                {
-                    <section class="ad-card ad-card--flush">
-                        <LeafletMap Markers="_markers" Height="340px" AutoFit="true" />
-                    </section>
-                }
+                <section class="ad-card ad-card--flush">
+                    <LeafletMap Markers="_markers" Areas="_areas" Trail="_path" TrailColor="@PathColor" Height="360px" AutoFit="true"
+                                CenterLatitude="@Store.Info.Address?.Latitude" CenterLongitude="@Store.Info.Address?.Longitude" />
+                    <div class="ad-pad ad-muted ad-small">@L["Plan.MapLegend"]</div>
+                </section>
             </div>
 
             <aside class="ad-stack">
                 <section class="ad-card">
                     <h2 class="ad-card__title">@L["Plan.Run"]</h2>
+                    <MudSelect T="Guid?" Value="_request.VehicleId" ValueChanged="OnVehicleChangedAsync" Label="@L["Deliveries.Vehicle"]"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" ToStringFunc="@(id => VehicleLabel(_vehicles.FirstOrDefault(v => v.Id == id)))">
+                        @foreach (var vehicle in _vehicles)
+                        {
+                            <MudSelectItem T="Guid?" Value="@vehicle.Id" Disabled="@(!vehicle.IsInService)">
+                                <span class="ad-option">
+                                    <span class="ad-route-dot" style="@DotStyle(vehicle)"></span>
+                                    <span>@VehicleLabel(vehicle)</span>
+                                    @if (!vehicle.IsInService)
+                                    {
+                                        <span class="ad-text-error ad-small">(@L["Vehicles.OutOfService"])</span>
+                                    }
+                                    else if (QueueOf(vehicle) is > 0 and var queue)
+                                    {
+                                        <span class="ad-muted ad-small">@L["Plan.Queue", queue]</span>
+                                    }
+                                </span>
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
                     <MudSelect T="Guid?" @bind-Value="_request.DriverId" Label="@L["Deliveries.Driver"]" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               ToStringFunc="@(id => _drivers.FirstOrDefault(d => d.Id == id)?.Name ?? string.Empty)">
+                               Class="mt-3" ToStringFunc="@(id => _drivers.FirstOrDefault(d => d.Id == id)?.Name ?? string.Empty)">
                         @foreach (var driver in _drivers)
                         {
                             <MudSelectItem T="Guid?" Value="@driver.Id" Disabled="@driver.IsOnDelivery">
@@ -75,14 +134,11 @@
                                 {
                                     <span class="ad-muted"> (@L["Plan.OnDelivery"])</span>
                                 }
+                                else if (driver.VehiclePlate is { } plate && driver.VehicleId != _request.VehicleId)
+                                {
+                                    <span class="ad-muted"> (@FleetText.Plate(plate))</span>
+                                }
                             </MudSelectItem>
-                        }
-                    </MudSelect>
-                    <MudSelect T="Guid?" @bind-Value="_request.VehicleId" Label="@L["Deliveries.Vehicle"]" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               Class="mt-3" ToStringFunc="@(id => VehicleLabel(_vehicles.FirstOrDefault(v => v.Id == id)))">
-                        @foreach (var vehicle in _vehicles)
-                        {
-                            <MudSelectItem T="Guid?" Value="@vehicle.Id">@VehicleLabel(vehicle)</MudSelectItem>
                         }
                     </MudSelect>
                     <MudGrid Spacing="2" Class="mt-1">
@@ -107,12 +163,22 @@
                             <div><dt>@L["Plan.Capacity"]</dt><dd class="@(SelectedWeight > capacity ? "ad-text-error" : null)">@Fmt.Weight(capacity)</dd></div>
                         }
                         <div><dt>@L["Plan.ToCollect"]</dt><dd>@Fmt.Money(ToCollect)</dd></div>
+                        @if (_path.Count > 1)
+                        {
+                            <div><dt>@L["Plan.Distance"]</dt><dd>@FleetText.Distance(PathKm)</dd></div>
+                        }
                     </dl>
                     @if (SelectedVehicle?.CapacityKg is { } max && SelectedWeight > max)
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@L["Plan.OverCapacity"]</MudAlert>
                     }
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" Size="Size.Large" Class="mt-3"
+                    @if (OtherRouteCount > 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">@L["Plan.FromOtherRoutes", OtherRouteCount]</MudAlert>
+                    }
+                    <MudButton Variant="Variant.Outlined" FullWidth="true" Class="mt-3" StartIcon="@Icons.Material.Rounded.Timeline"
+                               Disabled="@(_selected.Count < 2 || _busy)" OnClick="OptimizeAsync">@L["Plan.Optimize"]</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" FullWidth="true" Size="Size.Large" Class="mt-2"
                                Disabled="@(!CanCreate)" OnClick="CreateAsync" StartIcon="@Icons.Material.Rounded.Route">@L["Plan.Create"]</MudButton>
                 </section>
             </aside>
@@ -121,15 +187,26 @@
 </div>
 
 @code {
+    private enum PlanFilter
+    {
+        Vehicle,
+        Unassigned,
+        All
+    }
+
     private readonly CreateDeliveryRequest _request = new();
     private readonly List<Guid> _selected = [];
     private List<DeliverableOrderDto>? _orders;
     private IReadOnlyList<DriverDto> _drivers = [];
     private IReadOnlyList<VehicleDto> _vehicles = [];
     private IReadOnlyList<MapMarker> _markers = [];
+    private IReadOnlyList<MapArea> _areas = [];
+    private IReadOnlyList<MapPoint> _path = [];
+    private PlanFilter _filter = PlanFilter.All;
     private DateTime? _date;
     private TimeSpan? _time;
     private bool _creating;
+    private bool _busy;
 
     private VehicleDto? SelectedVehicle => _vehicles.FirstOrDefault(v => v.Id == _request.VehicleId);
 
@@ -140,25 +217,115 @@
 
     private decimal ToCollect => SelectedOrders.Where(o => o.PaymentTiming == PaymentTiming.OnDelivery && o.PaymentStatus != PaymentStatus.Paid).Sum(o => o.Total);
 
+    /// <summary>Selected orders that are on another vehicle's route: they move to this one.</summary>
+    private int OtherRouteCount => SelectedOrders.Count(o => o.VehicleId is not null && o.VehicleId != _request.VehicleId);
+
     private bool CanCreate => !_creating && _selected.Count > 0 && _request.DriverId is not null && _request.VehicleId is not null;
+
+    private string PathColor => SelectedVehicle is { } vehicle ? FleetText.Color(vehicle.Color, vehicle.Id) : "#2F6FED";
+
+    private double PathKm => _path.Zip(_path.Skip(1), Distance).Sum();
+
+    private List<DeliverableOrderDto> VisibleOrders => (_orders ?? [])
+        .Where(o => Matches(o, _filter) || _selected.Contains(o.OrderId))
+        .OrderBy(o => _selected.Contains(o.OrderId) ? _selected.IndexOf(o.OrderId) : int.MaxValue)
+        .ThenBy(o => o.ScheduledDate ?? DateOnly.MaxValue)
+        .ThenBy(o => o.PlacedAt)
+        .ToList();
+
+    private DateOnly RunDate => DateOnly.FromDateTime(_date ?? Store.Today);
+
+    /// <summary>Due on the run's date or earlier (orders without a date always are).</summary>
+    private bool IsDueBy(DeliverableOrderDto order) => order.ScheduledDate is not { } date || date <= RunDate;
+
+    /// <summary>Overdue in red, due on the run's day highlighted, later ones plain.</summary>
+    private string DateClass(DateOnly date) =>
+        date < DateOnly.FromDateTime(Store.Today) ? "ad-text-error" : date <= RunDate ? "ad-text-primary" : "ad-muted";
 
     protected override async Task OnInitializedAsync()
     {
-        var orders = Ui.LoadAsync(() => Orders.GetDeliverableAsync());
         var drivers = Ui.LoadAsync(() => Fleet.GetDriversAsync(onlyActive: true));
         var vehicles = Ui.LoadAsync(() => Fleet.GetVehiclesAsync(onlyActive: true));
-        await Task.WhenAll(orders, drivers, vehicles);
+        await Task.WhenAll(LoadOrdersAsync(), drivers, vehicles);
 
-        _orders = (await orders)?.ToList() ?? [];
         _drivers = await drivers ?? [];
         _vehicles = await vehicles ?? [];
         _date = Store.Today;
         _time = Store.Now.TimeOfDay.Add(TimeSpan.FromMinutes(30));
-        BuildMarkers();
+        BuildMap();
     }
 
-    private static string VehicleLabel(VehicleDto? vehicle) =>
-        vehicle is null ? string.Empty : $"{vehicle.Plate} · {vehicle.Model}{(vehicle.CapacityKg is { } kg ? $" · {Fmt.Weight(kg)}" : "")}";
+    private async Task LoadOrdersAsync() =>
+        _orders = (await Ui.LoadAsync(() => Orders.GetDeliverableAsync()))?.ToList() ?? _orders ?? [];
+
+    // ------------------------------------------------------------ vehicle first
+
+    /// <summary>
+    /// The vehicle brings its driver and its queue due by the run's date (orders booked for later days stay
+    /// listed, unselected), in a suggested visiting order.
+    /// </summary>
+    private async Task OnVehicleChangedAsync(Guid? vehicleId)
+    {
+        _request.VehicleId = vehicleId;
+        var vehicle = SelectedVehicle;
+
+        if (vehicle?.DriverId is { } driverId && _drivers.Any(d => d.Id == driverId && !d.IsOnDelivery))
+        {
+            _request.DriverId = driverId;
+        }
+
+        _selected.Clear();
+        if (vehicle is not null)
+        {
+            _filter = PlanFilter.Vehicle;
+            _selected.AddRange((_orders ?? []).Where(o => o.VehicleId == vehicle.Id && IsDueBy(o)).Select(o => o.OrderId));
+            if (_selected.Count >= 2)
+            {
+                await OptimizeAsync();
+                return;
+            }
+        }
+
+        BuildMap();
+    }
+
+    private int QueueOf(VehicleDto vehicle) => (_orders ?? []).Count(o => o.VehicleId == vehicle.Id);
+
+    private VehicleDto? VehicleOf(DeliverableOrderDto order) =>
+        order.VehicleId is { } id ? _vehicles.FirstOrDefault(v => v.Id == id) : null;
+
+    private bool Matches(DeliverableOrderDto order, PlanFilter filter) => filter switch
+    {
+        PlanFilter.Vehicle => order.VehicleId is not null && order.VehicleId == _request.VehicleId,
+        PlanFilter.Unassigned => order.VehicleId is null,
+        _ => true
+    };
+
+    private int CountFor(PlanFilter filter) => (_orders ?? []).Count(o => Matches(o, filter));
+
+    private void SetFilter(PlanFilter filter)
+    {
+        _filter = filter;
+        BuildMap();
+    }
+
+    private string VehicleLabel(VehicleDto? vehicle)
+    {
+        if (vehicle is null)
+        {
+            return string.Empty;
+        }
+
+        var text = FleetText.Vehicle(L, vehicle);
+        return vehicle.CapacityKg is { } kg ? $"{text} · {Fmt.Weight(kg)}" : text;
+    }
+
+    private static string DotStyle(VehicleDto vehicle) => $"background:{FleetText.Color(vehicle.Color, vehicle.Id)}";
+
+    private static string Place(DeliverableOrderDto order) =>
+        string.Join(" · ", new[] { order.AddressLine, order.District, order.City }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+    // ------------------------------------------------------------ selection and sequence
 
     private void Toggle(DeliverableOrderDto order)
     {
@@ -167,7 +334,7 @@
             _selected.Add(order.OrderId);
         }
 
-        BuildMarkers();
+        BuildMap();
     }
 
     private void Move(Guid orderId, int direction)
@@ -180,15 +347,60 @@
         }
 
         (_selected[index], _selected[target]) = (_selected[target], _selected[index]);
-        BuildMarkers();
+        BuildMap();
     }
 
-    private void BuildMarkers()
+    /// <summary>Nearest neighbour + 2-opt from the store (server side, straight-line distances).</summary>
+    private async Task OptimizeAsync()
+    {
+        if (_selected.Count < 2)
+        {
+            return;
+        }
+
+        _busy = true;
+        var suggestion = await Ui.LoadAsync(() => Routing.SuggestSequenceAsync(_selected));
+        if (suggestion is not null)
+        {
+            _selected.Clear();
+            _selected.AddRange(suggestion.OrderIds);
+            if (suggestion.WithoutLocation > 0)
+            {
+                Ui.Warning(L["Plan.OptimizedWithout", suggestion.WithoutLocation]);
+            }
+        }
+
+        _busy = false;
+        BuildMap();
+    }
+
+    /// <summary>Puts the orders without a vehicle on the nearest routes.</summary>
+    private async Task DistributeAsync()
+    {
+        _busy = true;
+        DistributeOrdersResultDto? result = null;
+        if (await Ui.RunAsync(async () => result = await Routing.DistributeAsync(reassign: false)) && result is not null)
+        {
+            Ui.Info(L["Routing.Distributed", result.Assigned, result.Unchanged, result.WithoutRoute]);
+            await LoadOrdersAsync();
+            _vehicles = await Ui.LoadAsync(() => Fleet.GetVehiclesAsync(onlyActive: true)) ?? _vehicles;
+            _selected.RemoveAll(id => _orders!.All(o => o.OrderId != id));
+            BuildMap();
+        }
+
+        _busy = false;
+    }
+
+    // ------------------------------------------------------------ map
+
+    private void BuildMap()
     {
         var markers = new List<MapMarker>();
+        MapPoint? start = null;
         if (Store.Info.Address is { HasCoordinates: true } store)
         {
             markers.Add(new MapMarker("store", store.Latitude!.Value, store.Longitude!.Value, MapMarkerKinds.Store, null, Store.Info.Name));
+            start = new MapPoint(store.Latitude.Value, store.Longitude.Value);
         }
 
         foreach (var order in _orders ?? [])
@@ -199,13 +411,46 @@
             }
 
             var sequence = _selected.IndexOf(order.OrderId) + 1;
+            if (sequence == 0 && !Matches(order, _filter))
+            {
+                continue;
+            }
+
             markers.Add(new MapMarker(order.OrderId.ToString(), latitude, longitude,
                 sequence > 0 ? MapMarkerKinds.Stop : MapMarkerKinds.Destination,
                 sequence > 0 ? sequence.ToString() : "•",
-                $"#{order.Number} · {order.CustomerName}"));
+                $"#{order.Number} · {order.CustomerName}\n{Place(order)}"));
         }
 
         _markers = markers;
+
+        var path = new List<MapPoint>();
+        if (start is not null)
+        {
+            path.Add(start);
+        }
+
+        path.AddRange(SelectedOrders
+            .Where(o => o.Latitude is not null && o.Longitude is not null)
+            .Select(o => new MapPoint(o.Latitude!.Value, o.Longitude!.Value)));
+        _path = path.Count > 1 ? path : [];
+
+        _areas = _vehicles
+            .Where(v => SelectedVehicle is null || v.Id == SelectedVehicle.Id || v.IsInService)
+            .Select(v => FleetText.Area(v, L, v.Id == _request.VehicleId))
+            .Where(a => a is not null)
+            .Select(a => a!)
+            .ToList();
+    }
+
+    private static double Distance(MapPoint a, MapPoint b)
+    {
+        const double radius = 6371.0088;
+        var dLat = (b.Latitude - a.Latitude) * Math.PI / 180;
+        var dLng = (b.Longitude - a.Longitude) * Math.PI / 180;
+        var h = Math.Pow(Math.Sin(dLat / 2), 2) +
+                Math.Cos(a.Latitude * Math.PI / 180) * Math.Cos(b.Latitude * Math.PI / 180) * Math.Pow(Math.Sin(dLng / 2), 2);
+        return 2 * radius * Math.Asin(Math.Min(1, Math.Sqrt(h)));
     }
 
     private async Task CreateAsync()

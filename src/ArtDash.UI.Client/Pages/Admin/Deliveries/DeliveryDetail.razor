@@ -1,5 +1,6 @@
 ﻿@page "/admin/entregas/{Id:guid}"
 @attribute [Authorize(Roles = AppRoles.Staff)]
+@using ArtDash.UI.Client.Pages.Admin.Fleet
 @implements IAsyncDisposable
 @inject DeliveriesApi Deliveries
 @inject StoreState Store
@@ -20,14 +21,23 @@
             <Metadata>
                 <div class="ad-chips">
                     <StatusChip Text="@L.Enum(_delivery.Status)" Color="@StatusStyles.For(_delivery.Status)" Variant="Variant.Filled" />
-                    <StatusChip Text="@($"{_delivery.DriverName}")" Icon="@Icons.Material.Rounded.Badge" />
-                    <StatusChip Text="@($"{_delivery.VehiclePlate} {_delivery.VehicleModel}")" Icon="@StatusStyles.Icon(_delivery.VehicleType)" />
+                    <StatusChip Text="@_delivery.DriverName" Icon="@Icons.Material.Rounded.Badge" />
+                    <StatusChip Text="@VehicleText" Icon="@StatusStyles.Icon(_delivery.VehicleType)" />
                 </div>
             </Metadata>
             <ChildContent>
                 @if (!string.IsNullOrWhiteSpace(_delivery.DriverPhone))
                 {
                     <MudButton Href="@Fmt.TelLink(_delivery.DriverPhone)" Variant="Variant.Outlined" StartIcon="@Icons.Material.Rounded.Call">@L["Deliveries.CallDriver"]</MudButton>
+                }
+                @if (_delivery.Status is DeliveryStatus.Planned or DeliveryStatus.InProgress)
+                {
+                    <MudMenu Label="@L["Reassign.Menu"]" StartIcon="@Icons.Material.Rounded.SwapHoriz" Variant="Variant.Outlined"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" PopoverClass="ad-menu-popover">
+                        <MudMenuItem Icon="@Icons.Material.Rounded.LocalShipping" OnClick="@(() => ReassignAsync(changeDriver: false))">@L["Reassign.Vehicle"]</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Rounded.Badge" OnClick="@(() => ReassignAsync(changeDriver: true))">@L["Reassign.Driver"]</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Rounded.CarCrash" IconColor="Color.Error" OnClick="BreakdownAsync">@L["Reassign.Breakdown"]</MudMenuItem>
+                    </MudMenu>
                 }
                 @if (_delivery.Status == DeliveryStatus.Planned)
                 {
@@ -39,6 +49,18 @@
         @if (!string.IsNullOrWhiteSpace(_delivery.CancellationReason))
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_delivery.CancellationReason</MudAlert>
+        }
+
+        @if (_delivery.VehicleChangedAt is { } changedAt)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" Icon="@Icons.Material.Rounded.SwapHoriz">
+                @ReplacementText(changedAt)
+            </MudAlert>
+        }
+
+        @if (WithoutLocation > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" Icon="@Icons.Material.Rounded.LocationOff">@L["Deliveries.StopsWithoutLocation", WithoutLocation]</MudAlert>
         }
 
         <div class="ad-split ad-split--wide">
@@ -66,6 +88,18 @@
                             <span class="ad-row__main">
                                 <a class="ad-link" href="@($"/admin/pedidos/{stop.OrderId}")"><strong>#@stop.OrderNumber · @stop.CustomerName</strong></a>
                                 <span class="ad-muted ad-small">@stop.Address.ToSingleLine()</span>
+                                @if (!stop.Address.HasCoordinates)
+                                {
+                                    <a class="ad-small ad-text-warning ad-link" href="@($"/admin/pedidos/{stop.OrderId}")">
+                                        <MudIcon Icon="@Icons.Material.Rounded.LocationOff" Size="Size.Small" Class="ad-inline-icon" />@L["Deliveries.FixLocation"]
+                                    </a>
+                                }
+                                else if (stop.Address.Accuracy is LocationAccuracy.District)
+                                {
+                                    <a class="ad-small ad-text-warning ad-link" href="@($"/admin/pedidos/{stop.OrderId}")">
+                                        <MudIcon Icon="@Icons.Material.Rounded.WrongLocation" Size="Size.Small" Class="ad-inline-icon" />@L["Deliveries.CheckLocation"]
+                                    </a>
+                                }
                                 @if (stop.AmountToCollect > 0)
                                 {
                                     <span class="ad-small ad-text-warning">@L["Deliveries.Collect", Fmt.Money(stop.AmountToCollect), L.Enum(stop.PaymentMethod, L["Deliveries.AnyMethod"])]</span>
@@ -93,6 +127,21 @@
 
     private DeliveryDto? _delivery;
     private LeafletMap? _map;
+
+    /// <summary>"Caminhão 03 · ABC-1D23".</summary>
+    private string VehicleText => _delivery is null
+        ? string.Empty
+        : FleetText.Vehicle(L, _delivery.VehicleType, _delivery.VehicleName, _delivery.VehicleModel, _delivery.VehiclePlate);
+
+    /// <summary>"Veículo substituído em 30/11 14:20: ABC-1D23 → XYZ-9K87 (Quebra)".</summary>
+    private string ReplacementText(DateTime changedAt)
+    {
+        var previous = FleetText.Plate(_delivery?.PreviousVehiclePlate);
+        return L["Deliveries.VehicleReplaced", Fmt.DateAndTime(Store.ToLocal(changedAt)), previous.Length > 0 ? previous : "—",
+            FleetText.Plate(_delivery?.VehiclePlate), _delivery?.VehicleChangeReason ?? "—"];
+    }
+
+    private int WithoutLocation => _delivery?.Stops.Count(s => s.Status == DeliveryStopStatus.Pending && !s.Address.HasCoordinates) ?? 0;
     private IReadOnlyList<MapMarker> _markers = [];
     private IReadOnlyList<MapPoint> _trail = [];
 
@@ -147,8 +196,11 @@
         _markers = markers;
     }
 
-    private static MapMarker VehicleMarker(VehiclePositionDto position) =>
-        new("vehicle", position.Latitude, position.Longitude, MapMarkerKinds.Vehicle, position.VehiclePlate, position.DriverName, position.Heading);
+    private MapMarker VehicleMarker(VehiclePositionDto position) =>
+        new("vehicle", position.Latitude, position.Longitude, MapMarkerKinds.Vehicle,
+            FleetText.MarkerTag(position.DriverName, position.VehiclePlate),
+            FleetText.DriverAndVehicle(L, position.DriverName, position.VehicleType, position.VehicleName, position.VehicleModel, position.VehiclePlate),
+            position.Heading);
 
     private Task OnPositionAsync(VehiclePositionDto position) =>
         position.DeliveryId != Id ? Task.CompletedTask : InvokeAsync(async () =>
@@ -178,6 +230,43 @@
         await LoadAsync();
         StateHasChanged();
     });
+
+    private async Task ReassignAsync(bool changeDriver)
+    {
+        if (_delivery is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<RunReassignDialog>
+        {
+            { x => x.Run, _delivery },
+            { x => x.ChangeDriver, changeDriver }
+        };
+        var title = changeDriver ? L["Reassign.Driver"] : L["Reassign.Vehicle"];
+        var dialog = await Dialogs.ShowAsync<RunReassignDialog>(title, parameters, DialogServiceExtensions.Form());
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>The whole vehicle: every run and order it has goes elsewhere, and it leaves service.</summary>
+    private async Task BreakdownAsync()
+    {
+        if (_delivery is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<VehicleTransferDialog> { { x => x.VehicleId, _delivery.VehicleId } };
+        var dialog = await Dialogs.ShowAsync<VehicleTransferDialog>(L["Transfer.Title", VehicleText], parameters,
+            DialogServiceExtensions.Form(MaxWidth.Medium));
+        if (await dialog.Result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
 
     private async Task CancelAsync()
     {

@@ -1,0 +1,100 @@
+﻿@page "/meus-pontos"
+@attribute [Authorize(Roles = AppRoles.Customer)]
+@inject MeApi Me
+@inject UiActions Ui
+
+@* The store's loyalty programs running today and the customer's points in each: how to earn, how far the next
+   points are and, when the program has one, the progress towards the reward. *@
+<div class="ad-page ad-page--narrow">
+    <PageHeader Title="@L["MyLoyalty.Title"]" Subtitle="@L["MyLoyalty.Subtitle"]" Icon="@Icons.Material.Rounded.Loyalty" />
+
+    @if (_programs is null)
+    {
+        <LoadingScreen />
+    }
+    else if (_programs.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Rounded.Loyalty" Title="@L["MyLoyalty.None"]" Text="@L["MyLoyalty.NoneHint"]">
+            <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false">@L["Cart.BrowseProducts"]</MudButton>
+        </EmptyState>
+    }
+    else
+    {
+        <div class="ad-stack">
+            @foreach (var program in _programs)
+            {
+                <section class="ad-card ad-loyalty" aria-labelledby="@($"loyalty-{program.ProgramId}")">
+                    <div class="ad-loyalty__head">
+                        <div>
+                            <h2 class="ad-card__title" id="@($"loyalty-{program.ProgramId}")">
+                                <MudIcon Icon="@Icons.Material.Rounded.Loyalty" Size="Size.Small" /> @program.Name
+                            </h2>
+                            <span class="ad-muted ad-small">@L["MyLoyalty.Valid", LoyaltyText.Window(L, program.StartsOn, program.EndsOn)]</span>
+                        </div>
+                        <div class="ad-loyalty__points">
+                            <strong>@Fmt.Number(program.Points, 0)</strong>
+                            <span>@(program.Points == 1 ? L["MyLoyalty.PointOne"] : L["MyLoyalty.PointMany"])</span>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(program.Description))
+                    {
+                        <p class="mt-2">@program.Description</p>
+                    }
+
+                    <p class="ad-loyalty__rule">
+                        <MudIcon Icon="@Icons.Material.Rounded.TipsAndUpdates" Size="Size.Small" Color="Color.Primary" />
+                        <span>@LoyaltyText.Rule(L, program.RuleType, program.Step, program.PointsPerStep)</span>
+                    </p>
+
+                    @if (program.RuleType == LoyaltyRuleType.ProductQuantity && program.Products.Count > 0)
+                    {
+                        <p class="ad-small"><span class="ad-muted">@L["MyLoyalty.Products"]</span> @string.Join(", ", program.Products)</p>
+                    }
+
+                    <div class="ad-progress mt-3">
+                        <span class="ad-small">@AccumulatedText(program)</span>
+                        <MudProgressLinear Value="@LoyaltyText.NextPointsPercent(program.Step, program.RemainingForNextPoints)"
+                                           Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+                        <span class="ad-small ad-muted">@NextText(program)</span>
+                    </div>
+
+                    @if (program.RewardPoints is { } goal)
+                    {
+                        <div class="ad-loyalty__reward">
+                            <MudIcon Icon="@Icons.Material.Rounded.EmojiEvents" Color="Color.Success" />
+                            <div class="ad-progress">
+                                <span><strong>@L["MyLoyalty.Goal"]</strong> @program.RewardDescription</span>
+                                <MudProgressLinear Value="@LoyaltyText.RewardPercent(program.Points, goal)" Color="Color.Success" Rounded="true" Size="Size.Medium" />
+                                <span class="ad-small">@RewardText(program, goal)</span>
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+        <p class="ad-muted ad-small mt-3">@L["MyLoyalty.HowItCounts"]</p>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<MyLoyaltyProgramDto>? _programs;
+
+    protected override async Task OnInitializedAsync() =>
+        _programs = await Ui.LoadAsync(() => Me.GetLoyaltyAsync()) ?? [];
+
+    private string AccumulatedText(MyLoyaltyProgramDto program) =>
+        program.RuleType == LoyaltyRuleType.Spending
+            ? L["MyLoyalty.AccumulatedSpending", Fmt.Money(program.Accumulated)]
+            : L["MyLoyalty.AccumulatedQuantity", Fmt.Quantity(program.Accumulated)];
+
+    private string NextText(MyLoyaltyProgramDto program) =>
+        program.RuleType == LoyaltyRuleType.Spending
+            ? L["MyLoyalty.NextSpending", Fmt.Money(program.RemainingForNextPoints), LoyaltyText.Points(L, program.PointsPerStep)]
+            : L["MyLoyalty.NextQuantity", Fmt.Quantity(program.RemainingForNextPoints), LoyaltyText.Points(L, program.PointsPerStep)];
+
+    private string RewardText(MyLoyaltyProgramDto program, int goal) =>
+        program.Points >= goal
+            ? L["MyLoyalty.RewardReached"]
+            : L["MyLoyalty.RewardProgress", Fmt.Number(program.Points, 0), Fmt.Number(goal, 0), LoyaltyText.Points(L, goal - program.Points)];
+}

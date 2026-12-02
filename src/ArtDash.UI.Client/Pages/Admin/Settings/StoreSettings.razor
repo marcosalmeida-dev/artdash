@@ -82,6 +82,46 @@
                 </MudGrid>
             </section>
 
+            <section class="ad-card">
+                <h2 class="ad-card__title">@L["StoreSettings.Schedule"]</h2>
+                <p class="ad-muted ad-small mb-2">@L["StoreSettings.DeliveryDays"]</p>
+                <div class="d-flex flex-wrap gap-1">
+                    @foreach (var day in WeekDays)
+                    {
+                        <MudCheckBox T="bool" Value="HasDay(day)" ValueChanged="@(on => SetDay(day, on))" Color="Color.Primary"
+                                     Label="@Fmt.ShortDay(day)" Dense="true" />
+                    }
+                </div>
+                <MudGrid Spacing="2" Class="mt-2">
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField T="int" @bind-Value="_request.DeliveryLeadDays" Label="@L["StoreSettings.LeadDays"]"
+                                         HelperText="@L["StoreSettings.LeadDaysHint"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Min="0" Max="@DeliverySchedule.MaxLeadDays" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudSwitch T="bool" @bind-Value="_request.CustomerCanCancel" Color="Color.Primary" Class="mt-3"
+                           Label="@L["StoreSettings.CustomerCanCancel"]" />
+                @if (_request.CustomerCanCancel)
+                {
+                    <MudGrid Spacing="2">
+                        <MudItem xs="6" sm="4">
+                            <MudNumericField T="int" @bind-Value="_request.CancelDaysBefore" Label="@L["StoreSettings.CancelDaysBefore"]"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Max="@DeliverySchedule.MaxCancelDaysBefore" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudTimePicker Time="CancelUntil" TimeChanged="SetCancelUntil" Label="@L["StoreSettings.CancelUntil"]"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" AmPm="false" />
+                        </MudItem>
+                    </MudGrid>
+                    <p class="ad-muted ad-small mt-2">@CancelExample</p>
+                }
+                else
+                {
+                    <p class="ad-muted ad-small mt-1">@L["StoreSettings.CancelOnlyPending"]</p>
+                }
+            </section>
+
             <div class="ad-form-actions">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="_saving"
                            StartIcon="@Icons.Material.Rounded.Save" OnClick="SaveAsync">@L["Common.Save"]</MudButton>
@@ -110,8 +150,55 @@
         ("America/Noronha", "Fernando de Noronha")
     ];
 
+    private static readonly DayOfWeek[] WeekDays =
+    [
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+    ];
+
     private StoreSettingsDto? _request;
     private bool _saving;
+
+    private TimeSpan? CancelUntil => _request?.CancelUntil.ToTimeSpan();
+
+    private void SetCancelUntil(TimeSpan? time)
+    {
+        if (_request is not null)
+        {
+            _request.CancelUntil = TimeOnly.FromTimeSpan(time ?? new TimeSpan(23, 59, 0));
+        }
+    }
+
+    private bool HasDay(DayOfWeek day) => _request is not null && (_request.DeliveryDays & DeliverySchedule.Flag(day)) != 0;
+
+    private void SetDay(DayOfWeek day, bool on)
+    {
+        if (_request is not null)
+        {
+            _request.DeliveryDays = on ? _request.DeliveryDays | DeliverySchedule.Flag(day) : _request.DeliveryDays & ~DeliverySchedule.Flag(day);
+        }
+    }
+
+    /// <summary>"Ex.: entrega quinta-feira, 04/12/2026: o cliente cancela até 03/12 às 23:59."</summary>
+    private string CancelExample
+    {
+        get
+        {
+            if (_request is null)
+            {
+                return string.Empty;
+            }
+
+            var schedule = new DeliverySchedule
+            {
+                Days = _request.DeliveryDays,
+                LeadDays = _request.DeliveryLeadDays,
+                CancelDaysBefore = _request.CancelDaysBefore,
+                CancelUntil = _request.CancelUntil
+            };
+            var date = schedule.FirstAvailable(DateOnly.FromDateTime(Store.Today));
+            return L["StoreSettings.CancelExample", Fmt.LongDayAndDate(date), Fmt.Deadline(schedule.CancellationDeadline(date))];
+        }
+    }
 
     protected override async Task OnInitializedAsync() =>
         _request = await Ui.LoadAsync(() => Settings.GetStoreAsync());

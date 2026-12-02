@@ -5,7 +5,8 @@
 @inject IDialogService Dialogs
 @inject UiActions Ui
 
-@* Accounts receivable: invoiced ("faturado") orders, by due date. *@
+@* Accounts receivable: invoiced ("faturado") orders by due date, then orders delivered without full payment
+   (the driver did not collect, retroactive orders still open), by delivery date. *@
 <div class="ad-page">
     <PageHeader Title="@L["Receivables.Title"]" Icon="@Icons.Material.Rounded.RequestQuote" Subtitle="@L["Receivables.Subtitle"]" />
 
@@ -57,10 +58,21 @@
                 </TemplateColumn>
                 <TemplateColumn Title="@L["Orders.DueDate"]" Sortable="false">
                     <CellTemplate>
-                        @Fmt.Date(context.Item.DueDate)
-                        @if (context.Item.IsOverdue)
+                        @if (context.Item.DueDate is { } due)
                         {
-                            <StatusChip Text="@L["Receivables.DaysOverdue", context.Item.DaysOverdue]" Color="Color.Error" />
+                            @Fmt.Date(due)
+                            @if (context.Item.IsOverdue)
+                            {
+                                <StatusChip Text="@L["Receivables.DaysOverdue", context.Item.DaysOverdue]" Color="Color.Error" />
+                            }
+                        }
+                        else
+                        {
+                            <span class="ad-cell-main">@L.Enum(context.Item.PaymentTiming)</span>
+                            @if (context.Item.DeliveredAt is { } deliveredAt)
+                            {
+                                <span class="ad-cell-sub">@L["Receivables.DeliveredOn", Fmt.Date(Store.ToLocal(deliveredAt))]</span>
+                            }
                         }
                     </CellTemplate>
                 </TemplateColumn>

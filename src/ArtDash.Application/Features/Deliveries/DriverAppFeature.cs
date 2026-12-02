@@ -1,9 +1,10 @@
-using ArtDash.Shared.Contracts.Deliveries;
+﻿using ArtDash.Shared.Contracts.Deliveries;
 
 namespace ArtDash.Application.Features.Deliveries;
 
-// The driver's phone (PWA) works through these use cases. Staff may run them as well (e.g. to close a
-// stop on behalf of a driver whose phone died); DeliveryAccess decides who may touch which run.
+// The driver's phone (PWA) works through these use cases (DeliveryAccess decides who may touch which run; the API
+// exposes them to drivers only). Staff closes a stop on a driver's behalf from the order instead: "mark as
+// delivered" (MarkOrderDeliveredCommand) completes the order's stop on the run in progress.
 
 public sealed record GetMyDeliveriesQuery : IQuery<IReadOnlyList<DeliveryListItemDto>>;
 
@@ -60,9 +61,15 @@ internal sealed class StartDeliveryCommandHandler(IApplicationDbContext db, ICur
             throw new DomainException("O motorista já tem outra entrega em andamento.");
         }
 
+        // A broken vehicle's runs must be moved to another one first ("Substituir veículo").
+        delivery.Vehicle.EnsureInService();
+
         var now = clock.GetUtcNow().UtcDateTime;
         var by = currentUser.AuditName();
         delivery.Start(now);
+
+        // Whoever starts the run is at the wheel of this vehicle now.
+        await DriverLink.LinkAsync(db, delivery.Driver, delivery.Vehicle, cancellationToken);
 
         var orderIds = delivery.Stops.Select(s => s.OrderId).ToList();
         var orders = await db.Orders.Where(o => orderIds.Contains(o.Id)).ToListAsync(cancellationToken);
@@ -116,7 +123,7 @@ internal sealed class RecordPositionCommandHandler(
 
         var position = new VehiclePositionDto(
             delivery.Id, delivery.Number, request.Latitude, request.Longitude, request.SpeedKmh, request.Heading,
-            recordedAt, delivery.Driver.Name, delivery.Vehicle.Plate, delivery.Vehicle.Type);
+            recordedAt, delivery.Driver.Name, delivery.Vehicle.Plate, delivery.Vehicle.Type, delivery.Vehicle.Name, delivery.Vehicle.Model);
 
         var trackedOrders = delivery.Stops
             .Where(s => s.Status == DeliveryStopStatus.Pending)

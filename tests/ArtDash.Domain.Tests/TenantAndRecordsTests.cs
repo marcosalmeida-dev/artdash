@@ -81,6 +81,30 @@ public sealed class TenantAndRecordsTests
         Should.NotThrow(() => unlimited.EnsureCanInvoice(1_000_000m, 1_000_000m));
     }
 
+    [Fact]
+    public void The_customer_minimum_order_overrides_the_store_one()
+    {
+        var customer = TestData.Customer(invoicing: false, creditLimit: null);
+
+        // Not informed: the store's minimum applies.
+        customer.EffectiveMinimumOrder(40m).ShouldBe(40m);
+        Should.Throw<DomainException>(() => customer.EnsureMinimumOrder(39.99m, 40m));
+        Should.NotThrow(() => customer.EnsureMinimumOrder(40m, 40m));
+        Should.NotThrow(() => customer.EnsureMinimumOrder(1m, null));
+
+        // Its own minimum, higher or lower than the store's.
+        customer.MinimumOrderAmount = 150m;
+        Should.Throw<DomainException>(() => customer.EnsureMinimumOrder(100m, 40m));
+        Should.NotThrow(() => customer.EnsureMinimumOrder(150m, 40m));
+
+        customer.MinimumOrderAmount = 20m;
+        Should.NotThrow(() => customer.EnsureMinimumOrder(25m, 40m));
+
+        // 0: no minimum for this customer, whatever the store's.
+        customer.MinimumOrderAmount = 0m;
+        Should.NotThrow(() => customer.EnsureMinimumOrder(1m, 40m));
+    }
+
     [Theory]
     [InlineData("123.456.789-09", "12345678909")]
     [InlineData("  ", null)]

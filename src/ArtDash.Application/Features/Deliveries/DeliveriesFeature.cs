@@ -1,4 +1,4 @@
-using ArtDash.Shared.Contracts.Deliveries;
+﻿using ArtDash.Shared.Contracts.Deliveries;
 
 namespace ArtDash.Application.Features.Deliveries;
 
@@ -55,7 +55,9 @@ internal sealed class GetActivePositionsQueryHandler(IApplicationDbContext db)
                 d.LastPositionAt ?? d.StartedAt ?? d.ScheduledFor,
                 d.Driver.Name,
                 d.Vehicle.Plate,
-                d.Vehicle.Type))
+                d.Vehicle.Type,
+                d.Vehicle.Name,
+                d.Vehicle.Model))
             .ToListAsync(cancellationToken);
 }
 
@@ -135,9 +137,10 @@ internal sealed class CreateDeliveryCommandHandler(
         var orders = await db.Orders.Where(o => orderIds.Contains(o.Id)).ToListAsync(cancellationToken);
         var delivery = Delivery.Plan($"E{number:D5}", driver, vehicle, scheduledFor, orderIds, request.Notes);
 
+        // The orders now belong to this vehicle's route, whatever route they were on before.
         foreach (var order in orders)
         {
-            order.AssignToDelivery(delivery.Id);
+            order.AssignToDelivery(delivery.Id, vehicle.Id);
         }
 
         db.Deliveries.Add(delivery);
@@ -200,7 +203,134 @@ internal sealed class CancelDeliveryCommandHandler(IApplicationDbContext db, Tim
     }
 }
 
+/// <summary>
+/// Another vehicle takes over a planned or in-progress run (breakdown). The stops, the trail and the driver stay;
+/// the driver moves to the new vehicle when it has nobody at the wheel.
+/// </summary>
+public sealed record ChangeDeliveryVehicleCommand(Guid Id, ChangeDeliveryVehicleRequest Request) : ICommand;
+
+public sealed class ChangeDeliveryVehicleCommandValidator : AbstractValidator<ChangeDeliveryVehicleCommand>
+{
+    public ChangeDeliveryVehicleCommandValidator()
+    {
+        RuleFor(x => x.Request.VehicleId).NotEmpty().WithMessage("Selecione o veículo.");
+        RuleFor(x => x.Request.Reason).MaximumLength(300).WithName("Motivo");
+    }
+}
+
+internal sealed class ChangeDeliveryVehicleCommandHandler(IApplicationDbContext db, TimeProvider clock)
+    : ICommandHandler<ChangeDeliveryVehicleCommand>
+{
+    public async Task<Unit> Handle(ChangeDeliveryVehicleCommand command, CancellationToken cancellationToken)
+    {
+        var delivery = await db.Deliveries
+            .Include(d => d.Stops)
+            .Include(d => d.Driver)
+            .Include(d => d.Vehicle)
+            .FirstOrDefaultAsync(d => d.Id == command.Id, cancellationToken)
+            ?? throw new NotFoundException("Entrega", command.Id);
+
+        var vehicle = await db.Vehicles.Include(v => v.Driver)
+            .FirstOrDefaultAsync(v => v.Id == command.Request.VehicleId, cancellationToken)
+            ?? throw new NotFoundException("Veículo", command.Request.VehicleId);
+
+        await RunVehicleChange.MoveAsync(db, delivery, vehicle, command.Request.Reason, clock.GetUtcNow().UtcDateTime, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
+/// <summary>Another driver takes a planned or in-progress run; on the road, they become the vehicle's driver.</summary>
+public sealed record ChangeDeliveryDriverCommand(Guid Id, ChangeDeliveryDriverRequest Request) : ICommand;
+
+public sealed class ChangeDeliveryDriverCommandValidator : AbstractValidator<ChangeDeliveryDriverCommand>
+{
+    public ChangeDeliveryDriverCommandValidator() => RuleFor(x => x.Request.DriverId).NotEmpty().WithMessage("Selecione o motorista.");
+}
+
+internal sealed class ChangeDeliveryDriverCommandHandler(IApplicationDbContext db) : ICommandHandler<ChangeDeliveryDriverCommand>
+{
+    public async Task<Unit> Handle(ChangeDeliveryDriverCommand command, CancellationToken cancellationToken)
+    {
+        var delivery = await db.Deliveries
+            .Include(d => d.Driver)
+            .Include(d => d.Vehicle)
+            .FirstOrDefaultAsync(d => d.Id == command.Id, cancellationToken)
+            ?? throw new NotFoundException("Entrega", command.Id);
+
+        var driver = await db.Drivers.FirstOrDefaultAsync(d => d.Id == command.Request.DriverId, cancellationToken)
+            ?? throw new NotFoundException("Motorista", command.Request.DriverId);
+
+        if (delivery.Status == DeliveryStatus.InProgress)
+        {
+            var busy = await db.Deliveries.AnyAsync(
+                d => d.DriverId == driver.Id && d.Status == DeliveryStatus.InProgress && d.Id != delivery.Id,
+                cancellationToken);
+
+            if (busy)
+            {
+                throw new DomainException($"{driver.Name} já está com outra rota em andamento.");
+            }
+        }
+
+        delivery.ChangeDriver(driver);
+
+        if (delivery.Status == DeliveryStatus.InProgress)
+        {
+            await DriverLink.LinkAsync(db, driver, delivery.Vehicle, cancellationToken);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
 // ---------------------------------------------------------------- Shared helpers
+
+internal static class RunVehicleChange
+{
+    /// <summary>
+    /// Moves a tracked run (with stops, driver and vehicle loaded) to <paramref name="vehicle"/>: the orders on it
+    /// follow, and the run's driver goes along when the new vehicle has no driver of its own.
+    /// </summary>
+    public static async Task MoveAsync(IApplicationDbContext db, Delivery delivery, Vehicle vehicle, string? reason, DateTime now, CancellationToken cancellationToken)
+    {
+        delivery.ChangeVehicle(vehicle, reason, now);
+
+        var orderIds = delivery.Stops.Select(s => s.OrderId).ToList();
+        var orders = await db.Orders
+            .Where(o => orderIds.Contains(o.Id) && o.DeliveryId == delivery.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var order in orders)
+        {
+            order.FollowRunVehicle(delivery.Id, vehicle.Id);
+        }
+
+        if (vehicle.DriverId is null)
+        {
+            await DriverLink.LinkAsync(db, delivery.Driver, vehicle, cancellationToken);
+        }
+    }
+}
+
+internal static class DriverLink
+{
+    /// <summary>Makes <paramref name="driver"/> the driver of <paramref name="vehicle"/>, leaving any other vehicle they drove.</summary>
+    public static async Task LinkAsync(IApplicationDbContext db, Driver driver, Vehicle vehicle, CancellationToken cancellationToken)
+    {
+        var others = await db.Vehicles
+            .Where(v => v.DriverId == driver.Id && v.Id != vehicle.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var other in others)
+        {
+            other.AssignDriver(null);
+        }
+
+        vehicle.AssignDriver(driver);
+    }
+}
 
 internal static class DeliveryProjections
 {
@@ -212,6 +342,7 @@ internal static class DeliveryProjections
         DriverName = d.Driver.Name,
         VehiclePlate = d.Vehicle.Plate,
         VehicleType = d.Vehicle.Type,
+        VehicleName = d.Vehicle.Name,
         ScheduledFor = d.ScheduledFor,
         StartedAt = d.StartedAt,
         CompletedAt = d.CompletedAt,
@@ -241,6 +372,10 @@ internal static class DeliveryDetailsLoader
         var orders = await db.Orders.AsNoTracking()
             .Where(o => orderIds.Contains(o.Id))
             .ToDictionaryAsync(o => o.Id, cancellationToken);
+
+        var previousPlate = delivery.PreviousVehicleId is { } previousId
+            ? await db.Vehicles.AsNoTracking().Where(v => v.Id == previousId).Select(v => v.Plate).FirstOrDefaultAsync(cancellationToken)
+            : null;
 
         var stops = delivery.Stops
             .OrderBy(s => s.Sequence)
@@ -287,6 +422,11 @@ internal static class DeliveryDetailsLoader
             VehiclePlate = delivery.Vehicle.Plate,
             VehicleType = delivery.Vehicle.Type,
             VehicleModel = delivery.Vehicle.Model,
+            VehicleName = delivery.Vehicle.Name,
+            VehicleColor = delivery.Vehicle.Color,
+            PreviousVehiclePlate = previousPlate,
+            VehicleChangedAt = delivery.VehicleChangedAt,
+            VehicleChangeReason = delivery.VehicleChangeReason,
             ScheduledFor = delivery.ScheduledFor,
             StartedAt = delivery.StartedAt,
             CompletedAt = delivery.CompletedAt,
@@ -294,7 +434,8 @@ internal static class DeliveryDetailsLoader
             CancellationReason = delivery.CancellationReason,
             LastPosition = delivery.LastLatitude is { } lat && delivery.LastLongitude is { } lng
                 ? new VehiclePositionDto(delivery.Id, delivery.Number, lat, lng, delivery.LastSpeedKmh, delivery.LastHeading,
-                    delivery.LastPositionAt ?? delivery.ScheduledFor, delivery.Driver.Name, delivery.Vehicle.Plate, delivery.Vehicle.Type)
+                    delivery.LastPositionAt ?? delivery.ScheduledFor, delivery.Driver.Name, delivery.Vehicle.Plate, delivery.Vehicle.Type,
+                    delivery.Vehicle.Name, delivery.Vehicle.Model)
                 : null,
             Stops = stops
         };

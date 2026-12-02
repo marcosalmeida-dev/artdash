@@ -74,6 +74,7 @@ public static class WebHostServiceCollectionExtensions
             options.AddPolicy(RateLimitPolicies.Auth, context => PerClient(context, permitLimit: 10, TimeSpan.FromMinutes(1)));
             options.AddPolicy(RateLimitPolicies.Refresh, context => PerClient(context, permitLimit: 30, TimeSpan.FromMinutes(1)));
             options.AddPolicy(RateLimitPolicies.Public, context => PerClient(context, permitLimit: 60, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(RateLimitPolicies.Geocoding, context => PerClient(context, permitLimit: 20, TimeSpan.FromMinutes(1)));
         });
     }
 

@@ -30,6 +30,7 @@ internal sealed class GetStoreInfoQueryHandler(IApplicationDbContext db, ICurren
             DeliveryFee = tenant.Store.DeliveryFee,
             FreeDeliveryThreshold = tenant.Store.FreeDeliveryThreshold,
             MinimumOrderAmount = tenant.Store.MinimumOrderAmount,
+            Schedule = tenant.Store.Schedule(),
             Payments = new PaymentOptionsDto
             {
                 OnlinePaymentAvailable = online,
@@ -70,7 +71,12 @@ internal sealed class GetStoreSettingsQueryHandler(IApplicationDbContext db, ICu
             Address = tenant.Address.ToDto(),
             DeliveryFee = tenant.Store.DeliveryFee,
             FreeDeliveryThreshold = tenant.Store.FreeDeliveryThreshold,
-            MinimumOrderAmount = tenant.Store.MinimumOrderAmount
+            MinimumOrderAmount = tenant.Store.MinimumOrderAmount,
+            DeliveryDays = tenant.Store.DeliveryDays,
+            DeliveryLeadDays = tenant.Store.DeliveryLeadDays,
+            CustomerCanCancel = tenant.Store.CustomerCanCancel,
+            CancelDaysBefore = tenant.Store.CancelDaysBefore,
+            CancelUntil = tenant.Store.CancelUntil
         };
     }
 }
@@ -90,6 +96,11 @@ public sealed class UpdateStoreSettingsCommandValidator : AbstractValidator<Upda
         RuleFor(x => x.Request.DeliveryFee).GreaterThanOrEqualTo(0);
         RuleFor(x => x.Request.FreeDeliveryThreshold).GreaterThan(0).When(x => x.Request.FreeDeliveryThreshold.HasValue);
         RuleFor(x => x.Request.MinimumOrderAmount).GreaterThan(0).When(x => x.Request.MinimumOrderAmount.HasValue);
+        RuleFor(x => x.Request.DeliveryDays)
+            .Must(days => days != DeliveryWeekdays.None && (days & ~DeliveryWeekdays.All) == 0)
+            .WithMessage("Escolha pelo menos um dia de entrega.");
+        RuleFor(x => x.Request.DeliveryLeadDays).InclusiveBetween(0, DeliverySchedule.MaxLeadDays).WithName("Antecedência mínima");
+        RuleFor(x => x.Request.CancelDaysBefore).InclusiveBetween(0, DeliverySchedule.MaxCancelDaysBefore).WithName("Dias antes da entrega");
         RuleFor(x => x.Request.TimeZoneId)
             .Must(id => TimeZoneInfo.TryFindSystemTimeZoneById(id, out _))
             .WithMessage("Fuso horário desconhecido.");
@@ -119,7 +130,12 @@ internal sealed class UpdateStoreSettingsCommandHandler(IApplicationDbContext db
             TimeZoneId = request.TimeZoneId,
             DeliveryFee = request.DeliveryFee,
             FreeDeliveryThreshold = request.FreeDeliveryThreshold,
-            MinimumOrderAmount = request.MinimumOrderAmount
+            MinimumOrderAmount = request.MinimumOrderAmount,
+            DeliveryDays = request.DeliveryDays,
+            DeliveryLeadDays = request.DeliveryLeadDays,
+            CustomerCanCancel = request.CustomerCanCancel,
+            CancelDaysBefore = request.CancelDaysBefore,
+            CancelUntil = new TimeOnly(request.CancelUntil.Hour, request.CancelUntil.Minute)
         };
 
         await db.SaveChangesAsync(cancellationToken);

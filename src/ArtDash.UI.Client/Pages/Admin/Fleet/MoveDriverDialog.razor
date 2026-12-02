@@ -1,0 +1,182 @@
+﻿@inject FleetApi Fleet
+@inject UiActions Ui
+
+@*
+    Drivers move between vehicles at any time. Opened from a vehicle it picks the driver; from a driver it picks
+    the vehicle. When the vehicle already has someone at the wheel the two swap places, and the open runs of
+    both vehicles follow their new drivers — the summary says exactly what will happen before saving.
+*@
+<MudDialog Class="ad-dialog">
+    <DialogContent>
+        @if (_drivers is null || _vehicles is null)
+        {
+            <LoadingScreen />
+        }
+        else if (Vehicle is not null)
+        {
+            <MudSelect T="Guid?" @bind-Value="_driverId" Label="@L["Deliveries.Driver"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@DriverText" Clearable="true">
+                @foreach (var driver in _drivers.Where(d => d.IsActive))
+                {
+                    <MudSelectItem T="Guid?" Value="@driver.Id">@DriverText(driver.Id)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        else if (Driver is not null)
+        {
+            <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="@L["Deliveries.Vehicle"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@VehicleText" Clearable="true">
+                @foreach (var vehicle in _vehicles.Where(v => v.IsActive))
+                {
+                    <MudSelectItem T="Guid?" Value="@vehicle.Id">@VehicleText(vehicle.Id)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        @foreach (var line in Consequences())
+        {
+            <div class="ad-move-line ad-small"><MudIcon Icon="@Icons.Material.Rounded.ArrowRightAlt" Size="Size.Small" /> @line</div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="@(() => MudDialog!.Cancel())">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="@(!CanSave)" OnClick="SaveAsync"
+                   StartIcon="@Icons.Material.Rounded.SwapHoriz">@L["MoveDriver.Confirm"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? MudDialog { get; set; }
+
+    /// <summary>Pick the driver of this vehicle.</summary>
+    [Parameter] public VehicleDto? Vehicle { get; set; }
+
+    /// <summary>Pick the vehicle of this driver.</summary>
+    [Parameter] public DriverDto? Driver { get; set; }
+
+    private IReadOnlyList<DriverDto>? _drivers;
+    private IReadOnlyList<VehicleDto>? _vehicles;
+    private Guid? _driverId;
+    private Guid? _vehicleId;
+    private bool _saving;
+
+    /// <summary>The driver who moves and the vehicle they move to (null: to none).</summary>
+    private (DriverDto? Driver, VehicleDto? Target) Move
+    {
+        get
+        {
+            if (Vehicle is not null)
+            {
+                // "No driver" on a vehicle: its current driver leaves it.
+                return _driverId is { } id
+                    ? (_drivers?.FirstOrDefault(d => d.Id == id), Find(Vehicle.Id))
+                    : (_drivers?.FirstOrDefault(d => d.Id == Vehicle.DriverId), null);
+            }
+
+            return (Driver is null ? null : _drivers?.FirstOrDefault(d => d.Id == Driver.Id) ?? Driver, _vehicleId is { } v ? Find(v) : null);
+        }
+    }
+
+    private bool CanSave
+    {
+        get
+        {
+            var (driver, target) = Move;
+            return !_saving && driver is not null && driver.VehicleId != target?.Id;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var drivers = Ui.LoadAsync(() => Fleet.GetDriversAsync());
+        var vehicles = Ui.LoadAsync(() => Fleet.GetVehiclesAsync(onlyActive: true));
+        await Task.WhenAll(drivers, vehicles);
+        _drivers = await drivers ?? [];
+        _vehicles = await vehicles ?? [];
+        _driverId = Vehicle?.DriverId;
+        _vehicleId = Driver?.VehicleId;
+    }
+
+    private VehicleDto? Find(Guid id) => _vehicles?.FirstOrDefault(v => v.Id == id);
+
+    private string DriverText(Guid? id)
+    {
+        var driver = _drivers?.FirstOrDefault(d => d.Id == id);
+        if (driver is null)
+        {
+            return id is null ? L["MoveDriver.Nobody"] : string.Empty;
+        }
+
+        return driver.VehicleId is { } vehicleId && Find(vehicleId) is { } vehicle && vehicle.Id != Vehicle?.Id
+            ? L["MoveDriver.DriverOn", driver.Name, FleetText.Vehicle(L, vehicle)]
+            : driver.Name;
+    }
+
+    private string VehicleText(Guid? id)
+    {
+        if (id is null || Find(id.Value) is not { } vehicle)
+        {
+            return id is null ? L["MoveDriver.NoVehicle"] : string.Empty;
+        }
+
+        var text = FleetText.Vehicle(L, vehicle);
+        if (!vehicle.IsInService)
+        {
+            text += $" ({L["Vehicles.OutOfService"]})";
+        }
+
+        return vehicle.DriverName is { } current && vehicle.DriverId != Driver?.Id
+            ? L["MoveDriver.VehicleWith", text, current]
+            : text;
+    }
+
+    /// <summary>What the move does, in plain words (the swap included).</summary>
+    private IEnumerable<string> Consequences()
+    {
+        var (driver, target) = Move;
+        if (driver is null || driver.VehicleId == target?.Id)
+        {
+            yield break;
+        }
+
+        var from = driver.VehicleId is { } fromId ? Find(fromId) : null;
+        var displaced = target?.DriverId is { } displacedId && displacedId != driver.Id ? _drivers?.FirstOrDefault(d => d.Id == displacedId) : null;
+
+        yield return target is null
+            ? L["MoveDriver.LeavesVehicle", driver.Name, from is null ? "—" : FleetText.Vehicle(L, from)]
+            : L["MoveDriver.Drives", driver.Name, FleetText.Vehicle(L, target)];
+
+        if (displaced is not null)
+        {
+            yield return from is not null
+                ? L["MoveDriver.Swap", displaced.Name, FleetText.Vehicle(L, from)]
+                : L["MoveDriver.Displaced", displaced.Name];
+        }
+        else if (from is not null && target is not null)
+        {
+            yield return L["MoveDriver.LeftEmpty", FleetText.Vehicle(L, from)];
+        }
+
+        if (target?.ActiveDeliveryNumber is { } run)
+        {
+            yield return L["MoveDriver.RunsFollow", run, driver.Name];
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var (driver, target) = Move;
+        if (driver is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        if (await Ui.RunAsync(() => Fleet.AssignDriverAsync(driver.Id, target?.Id), L["MoveDriver.Done"]))
+        {
+            MudDialog?.Close(DialogResult.Ok(true));
+        }
+
+        _saving = false;
+    }
+}

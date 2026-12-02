@@ -49,10 +49,14 @@ public static class DependencyInjection
         services.AddScoped<CustomersApi>();
         services.AddScoped<OrdersApi>();
         services.AddScoped<MeApi>();
+        services.AddScoped<LoyaltyApi>();
         services.AddScoped<PaymentsApi>();
         services.AddScoped<TrackingApi>();
         services.AddScoped<FleetApi>();
+        services.AddScoped<RoutingApi>();
+        services.AddScoped<GeocodingApi>();
         services.AddScoped<DeliveriesApi>();
+        services.AddScoped<TrackerApi>();
         services.AddScoped<DriverApi>();
         services.AddScoped<UsersApi>();
         services.AddScoped<DashboardApi>();

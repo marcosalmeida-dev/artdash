@@ -1,9 +1,10 @@
-@implements IAsyncDisposable
+﻿@implements IAsyncDisposable
 @inject IJSRuntime JS
 
 @*
-    Leaflet + OpenStreetMap tiles (no API key). Pass new Markers/Trail instances to redraw them, or use
+    Leaflet + OpenStreetMap tiles (no API key). Pass new Markers/Trail/Areas instances to redraw them, or use
     the methods (UpsertMarkerAsync, AppendTrailAsync) for frequent live updates such as GPS positions.
+    EditAreaAsync turns the map into a polygon editor (AreaChanged) and PickPointAsync into a pin picker (PinMoved).
 *@
 <div class="ad-map @Class" style="height:@Height">
     <div id="@_id" class="ad-map__canvas"></div>
@@ -25,6 +26,8 @@
     private bool _failed;
     private IReadOnlyList<MapMarker>? _renderedMarkers;
     private IReadOnlyList<MapPoint>? _renderedTrail;
+    private IReadOnlyList<MapArea>? _renderedAreas;
+    private DotNetObjectReference<LeafletMap>? _self;
     private bool _fittedOnce;
 
     [Parameter] public IReadOnlyList<MapMarker> Markers { get; set; } = [];
@@ -32,6 +35,21 @@
     [Parameter] public IReadOnlyList<MapPoint>? Trail { get; set; }
 
     [Parameter] public string TrailColor { get; set; } = "#2F6FED";
+
+    /// <summary>Coverage areas of the vehicles (drawn under the markers).</summary>
+    [Parameter] public IReadOnlyList<MapArea>? Areas { get; set; }
+
+    /// <summary>Re-fit the view when the areas change (otherwise they never move the view).</summary>
+    [Parameter] public bool FitAreas { get; set; }
+
+    /// <summary>The polygon being edited changed (see <see cref="EditAreaAsync"/>).</summary>
+    [Parameter] public EventCallback<IReadOnlyList<MapPoint>> AreaChanged { get; set; }
+
+    /// <summary>The pin was dragged or the map clicked (see <see cref="PickPointAsync"/>).</summary>
+    [Parameter] public EventCallback<MapPoint> PinMoved { get; set; }
+
+    /// <summary>The map exists (Leaflet loaded): the moment to start an editor or a picker.</summary>
+    [Parameter] public EventCallback Ready { get; set; }
 
     /// <summary>Initial centre when there are no markers (the store, usually).</summary>
     [Parameter] public double? CenterLatitude { get; set; }
@@ -68,9 +86,22 @@
                 StateHasChanged();
                 return;
             }
+
+            await DrawAsync();
+            await Ready.InvokeAsync();
+            return;
         }
 
-        if (!_ready || _module is null)
+        if (_ready && _module is not null)
+        {
+            await DrawAsync();
+        }
+    }
+
+    /// <summary>Sends whatever changed (markers, trail, areas) since the last render.</summary>
+    private async Task DrawAsync()
+    {
+        if (_module is null)
         {
             return;
         }
@@ -88,7 +119,65 @@
             await _module.InvokeVoidAsync("setTrail", _id, Trail ?? [], TrailColor);
             _renderedTrail = Trail;
         }
+
+        if (!ReferenceEquals(_renderedAreas, Areas))
+        {
+            await _module.InvokeVoidAsync("setAreas", _id, Areas ?? [], FitAreas && Areas is { Count: > 0 });
+            _renderedAreas = Areas;
+        }
     }
+
+    /// <summary>Edits a polygon on the map: click adds a vertex, drag moves, click on a vertex removes it.</summary>
+    public async Task EditAreaAsync(IReadOnlyList<MapPoint> points, string? color)
+    {
+        if (_ready && _module is not null)
+        {
+            _self ??= DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("editArea", _id, points, color, _self);
+        }
+    }
+
+    /// <summary>Replaces the polygon being edited (undo, clear, colour) without raising <see cref="AreaChanged"/>.</summary>
+    public async Task SetEditAreaAsync(IReadOnlyList<MapPoint> points, string? color)
+    {
+        if (_ready && _module is not null)
+        {
+            await _module.InvokeVoidAsync("setEditArea", _id, points, color);
+        }
+    }
+
+    public async Task StopEditAreaAsync()
+    {
+        if (_ready && _module is not null)
+        {
+            await _module.InvokeVoidAsync("stopEditArea", _id);
+        }
+    }
+
+    /// <summary>A draggable pin at the point; clicking the map moves it too.</summary>
+    public async Task PickPointAsync(double latitude, double longitude)
+    {
+        if (_ready && _module is not null)
+        {
+            _self ??= DotNetObjectReference.Create(this);
+            await _module.InvokeVoidAsync("pickPoint", _id, latitude, longitude, _self);
+        }
+    }
+
+    public async Task StopPickPointAsync()
+    {
+        if (_ready && _module is not null)
+        {
+            await _module.InvokeVoidAsync("stopPickPoint", _id);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnAreaChanged(List<MapPoint> points) => AreaChanged.InvokeAsync(points);
+
+    [JSInvokable]
+    public Task OnPinMoved(double latitude, double longitude) =>
+        PinMoved.InvokeAsync(new MapPoint(Math.Round(latitude, 6), Math.Round(longitude, 6)));
 
     /// <summary>Adds or moves one marker without redrawing the others.</summary>
     public async Task UpsertMarkerAsync(MapMarker marker, bool follow = false)
@@ -96,6 +185,48 @@
         if (_ready && _module is not null)
         {
             await _module.InvokeVoidAsync("upsertMarker", _id, marker, follow);
+        }
+    }
+
+    /// <summary>Adds or moves several markers in one round trip (a block of tracker positions).</summary>
+    public async Task UpsertMarkersAsync(IReadOnlyList<MapMarker> markers)
+    {
+        if (_ready && _module is not null && markers.Count > 0)
+        {
+            await _module.InvokeVoidAsync("upsertMarkers", _id, markers);
+        }
+    }
+
+    public async Task RemoveMarkersAsync(IReadOnlyList<string> keys)
+    {
+        if (_ready && _module is not null && keys.Count > 0)
+        {
+            await _module.InvokeVoidAsync("removeMarkers", _id, keys);
+        }
+    }
+
+    /// <summary>Centres on a point (zooming in if needed) and opens the popup of the marker with <paramref name="markerKey"/>.</summary>
+    public async Task FocusAsync(double latitude, double longitude, int zoom = 15, string? markerKey = null)
+    {
+        if (_ready && _module is not null)
+        {
+            await _module.InvokeVoidAsync("focus", _id, latitude, longitude, zoom, markerKey);
+        }
+    }
+
+    /// <summary>
+    /// Draws a trail imperatively, for pages that do not bind <see cref="Trail"/> (leave that parameter null),
+    /// optionally fitting the view to it. An empty list clears it.
+    /// </summary>
+    public async Task ShowTrailAsync(IReadOnlyList<MapPoint> points, bool fit)
+    {
+        if (_ready && _module is not null)
+        {
+            await _module.InvokeVoidAsync("setTrail", _id, points, TrailColor);
+            if (fit)
+            {
+                await _module.InvokeVoidAsync("fitTrail", _id);
+            }
         }
     }
 
@@ -117,6 +248,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _self?.Dispose();
         if (_module is null)
         {
             return;

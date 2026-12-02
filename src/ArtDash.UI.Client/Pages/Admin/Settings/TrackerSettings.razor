@@ -1,0 +1,139 @@
+﻿@page "/admin/configuracoes/rastreador"
+@attribute [Authorize(Roles = AppRoles.Admin)]
+@inject SettingsApi Settings
+@inject UiActions Ui
+
+@*
+    Vehicle tracker integration (BMS Rastreamento, API apiv1.1gps.com.br): the account credentials, how often
+    the online queue is read, and whether tracker positions also move the delivery runs. The password is
+    write-only: it never comes back from the API, and leaving the field empty keeps what is stored.
+*@
+<div class="ad-page ad-page--narrow">
+    <PageHeader Title="@L["TrackerSettings.Title"]" Subtitle="@L["TrackerSettings.Subtitle"]" Icon="@Icons.Material.Rounded.SatelliteAlt" />
+
+    @if (_request is null)
+    {
+        <LoadingScreen />
+    }
+    else
+    {
+        <div class="ad-stack">
+            <section class="ad-card">
+                <div class="ad-card__head">
+                    <h2 class="ad-card__title">@L["TrackerSettings.Account"]</h2>
+                    <StatusChip Text="@(Ready ? L["PaymentSettings.Configured"] : L["PaymentSettings.NotConfigured"])"
+                                Color="@(Ready ? Color.Success : Color.Warning)"
+                                Icon="@(Ready ? Icons.Material.Rounded.CheckCircle : Icons.Material.Rounded.Warning)" />
+                </div>
+                <p class="ad-muted ad-small mb-3">@L["TrackerSettings.AccountHint"]</p>
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="_request.Enabled" Color="Color.Primary" Label="@L["TrackerSettings.Enabled"]" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" @bind-Value="_request.Username" Label="@L["TrackerSettings.Username"]"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="150" autocomplete="off" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" @bind-Value="_request.Password" Label="@L["TrackerSettings.Password"]"
+                                      HelperText="@(_request.HasPassword ? L["PaymentSettings.SecretStored"].Value : null)"
+                                      Placeholder="@(_request.HasPassword ? "••••••••••••" : null)"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password" MaxLength="200"
+                                      autocomplete="new-password" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" @bind-Value="_request.AppId" Label="@L["TrackerSettings.AppId"]"
+                                      HelperText="@L["TrackerSettings.AppIdHint"]" Variant="Variant.Outlined" Margin="Margin.Dense" MaxLength="100" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" Class="d-flex align-center">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.NetworkCheck"
+                                   Disabled="_testing" OnClick="TestAsync">@L["TrackerSettings.Test"]</MudButton>
+                    </MudItem>
+                    @if (_test is not null)
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="@(_test.Success ? Severity.Success : Severity.Error)" Dense="true">@_test.Message</MudAlert>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </section>
+
+            <section class="ad-card">
+                <h2 class="ad-card__title">@L["TrackerSettings.Behaviour"]</h2>
+                <MudGrid Spacing="2" Class="mt-1">
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_request.PollingIntervalSeconds" Label="@L["TrackerSettings.Polling"]"
+                                         HelperText="@L["TrackerSettings.PollingHint"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Min="@TrackerDefaults.MinPollingSeconds" Max="@TrackerDefaults.MaxPollingSeconds"
+                                         Adornment="Adornment.End" AdornmentText="s" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField T="int" @bind-Value="_request.OfflineAfterMinutes" Label="@L["TrackerSettings.OfflineAfter"]"
+                                         HelperText="@L["TrackerSettings.OfflineAfterHint"]" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Min="5" Max="1440" Adornment="Adornment.End" AdornmentText="min" />
+                    </MudItem>
+                </MudGrid>
+                <div class="ad-switches mt-2">
+                    <MudSwitch T="bool" @bind-Value="_request.FeedDeliveries" Color="Color.Primary" Label="@L["TrackerSettings.FeedDeliveries"]" />
+                    <p class="ad-muted ad-small">@L["TrackerSettings.FeedDeliveriesHint"]</p>
+                </div>
+            </section>
+
+            <div class="ad-form-actions">
+                <MudButton Href="/admin/rastreamento" Variant="Variant.Text" StartIcon="@Icons.Material.Rounded.Map">@L["TrackerSettings.OpenFleet"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Disabled="_saving"
+                           StartIcon="@Icons.Material.Rounded.Save" OnClick="SaveAsync">@L["Common.Save"]</MudButton>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private TrackerSettingsDto? _request;
+    private TrackerConnectionTestDto? _test;
+    private bool _saving;
+    private bool _testing;
+
+    private bool Ready =>
+        _request is { Enabled: true } &&
+        !string.IsNullOrWhiteSpace(_request.Username) &&
+        (_request.HasPassword || !string.IsNullOrWhiteSpace(_request.Password));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _request = await Ui.LoadAsync(() => Settings.GetTrackerAsync());
+
+    private async Task TestAsync()
+    {
+        if (_request is null)
+        {
+            return;
+        }
+
+        _testing = true;
+        _test = null;
+        var request = _request;
+        _test = await Ui.LoadAsync(() => Settings.TestTrackerAsync(request));
+        _testing = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_request is null)
+        {
+            return;
+        }
+
+        _saving = true;
+        var request = _request;
+        if (await Ui.RunAsync(() => Settings.UpdateTrackerAsync(request), L["TrackerSettings.Saved"]))
+        {
+            // Reload: the password comes back empty with its "stored" flag.
+            _test = null;
+            await LoadAsync();
+        }
+
+        _saving = false;
+    }
+}

@@ -1,7 +1,9 @@
-using ArtDash.Application.Features.Catalog;
+﻿using ArtDash.Application.Features.Catalog;
 using ArtDash.Application.Features.Settings;
+using ArtDash.Application.Features.Tracking;
 using ArtDash.Shared.Contracts.Catalog;
 using ArtDash.Shared.Contracts.Settings;
+using ArtDash.Shared.Contracts.Tracking;
 
 namespace ArtDash.UI.Controllers;
 
@@ -19,13 +21,13 @@ public sealed class StoreController(ISender sender) : ApiControllerBase
         sender.Send(new GetStorefrontCatalogQuery(), cancellationToken);
 }
 
-/// <summary>Store configuration (admin): contact data, delivery pricing and payment options.</summary>
+/// <summary>Store configuration (admin): contact data, delivery pricing, payment options and the vehicle tracker.</summary>
 [Route(ApiRoutes.Settings)]
 [Authorize(Roles = AppRoles.Admin)]
 public sealed class SettingsController(ISender sender) : ApiControllerBase
 {
     [HttpGet("store")]
-    public Task<StoreSettingsDto> GetStore(CancellationToken cancellationToken) =>
+    public Task<StoreSettingsDto> Store(CancellationToken cancellationToken) =>
         sender.Send(new GetStoreSettingsQuery(), cancellationToken);
 
     [HttpPut("store")]
@@ -46,4 +48,21 @@ public sealed class SettingsController(ISender sender) : ApiControllerBase
         await sender.Send(new UpdatePaymentSettingsCommand(request), cancellationToken);
         return NoContent();
     }
+
+    /// <summary>Vehicle tracker (BMS). The password comes back empty; <c>hasPassword</c> says whether one is stored.</summary>
+    [HttpGet("tracker")]
+    public Task<TrackerSettingsDto> GetTracker(CancellationToken cancellationToken) =>
+        sender.Send(new GetTrackerSettingsQuery(), cancellationToken);
+
+    [HttpPut("tracker")]
+    public async Task<IActionResult> UpdateTracker(TrackerSettingsDto request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new UpdateTrackerSettingsCommand(request), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Logs in with the credentials of the form (not saved) and counts the vehicles of the account.</summary>
+    [HttpPost("tracker/test")]
+    public Task<TrackerConnectionTestDto> TestTracker(TrackerSettingsDto request, CancellationToken cancellationToken) =>
+        sender.Send(new TestTrackerConnectionCommand(request), cancellationToken);
 }

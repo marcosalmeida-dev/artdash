@@ -1,10 +1,10 @@
-using FluentValidation.Results;
+﻿using FluentValidation.Results;
 
 namespace ArtDash.Application.Common.Exceptions;
 
 // Every exception here is translated to an RFC 9457 problem detail by the API's exception handler:
 //   RequestValidationException -> 400, ForbiddenAccessException -> 403, NotFoundException -> 404,
-//   ConflictException -> 409, DomainException (Domain) -> 422.
+//   ConflictException -> 409, DomainException (Domain) -> 422, ExternalServiceException -> 502.
 
 public sealed class NotFoundException(string entityName, object key)
     : Exception($"{entityName} não encontrado(a).")
@@ -19,6 +19,11 @@ public sealed class ForbiddenAccessException(string? message = null)
 }
 
 public sealed class ConflictException(string message) : Exception(message)
+{
+}
+
+/// <summary>An integration (e.g. the vehicle tracker) failed or refused the request. The message is shown to the user.</summary>
+public sealed class ExternalServiceException(string message, Exception? innerException = null) : Exception(message, innerException)
 {
 }
 

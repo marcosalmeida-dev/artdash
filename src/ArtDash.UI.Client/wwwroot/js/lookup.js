@@ -1,5 +1,5 @@
-// Address lookups that run in the browser: ViaCEP (postal codes) and OpenStreetMap Nominatim (geocoding).
-// Both are free and allow CORS; requests come from the user's own connection, a few at a time.
+﻿// CEP lookups in the browser (ViaCEP: free, allows CORS). Map positions come from the server's geocoder
+// (/api/geocoding), which respects the provider's rate limit and checks the city of every result.
 
 async function getJson(url, timeoutMs = 8000) {
     const controller = new AbortController();
@@ -19,22 +19,4 @@ export async function cep(digits) {
     const data = await getJson(`https://viacep.com.br/ws/${encodeURIComponent(digits)}/json/`);
     if (!data || data.erro === true || data.erro === 'true') return null;
     return data;
-}
-
-/** Nominatim: free-text search first, the CEP alone as a fallback. */
-export async function geocode(query, zipCode) {
-    const search = async (q) => {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`;
-        const results = await getJson(url);
-        if (Array.isArray(results) && results.length > 0) {
-            return {
-                latitude: parseFloat(results[0].lat),
-                longitude: parseFloat(results[0].lon),
-                displayName: results[0].display_name || q
-            };
-        }
-        return null;
-    };
-
-    return (query ? await search(query) : null) ?? (zipCode ? await search(`${zipCode}, Brasil`) : null);
 }

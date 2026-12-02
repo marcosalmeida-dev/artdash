@@ -1,6 +1,8 @@
-using ArtDash.Application.Features.Customers;
+﻿using ArtDash.Application.Features.Customers;
+using ArtDash.Application.Features.Loyalty;
 using ArtDash.Application.Features.Orders;
 using ArtDash.Shared.Contracts.Customers;
+using ArtDash.Shared.Contracts.Loyalty;
 using ArtDash.Shared.Contracts.Orders;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -20,7 +22,7 @@ public sealed class OrdersController(ISender sender) : ApiControllerBase
     public Task<IReadOnlyList<OrderListItemDto>> Board(CancellationToken cancellationToken) =>
         sender.Send(new GetOrderBoardQuery(), cancellationToken);
 
-    /// <summary>Accounts receivable: invoiced orders, open or overdue.</summary>
+    /// <summary>Accounts receivable: invoiced orders and orders delivered without full payment.</summary>
     [HttpGet("receivables")]
     public Task<ReceivablesDto> Receivables([FromQuery] ReceivableQuery filter, CancellationToken cancellationToken) =>
         sender.Send(new GetReceivablesQuery(filter), cancellationToken);
@@ -49,10 +51,46 @@ public sealed class OrdersController(ISender sender) : ApiControllerBase
         return NoContent();
     }
 
+    /// <summary>Cancels an order that has not left yet; it comes off the planned run it was on.</summary>
     [HttpPost("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancelOrderRequest request, CancellationToken cancellationToken)
     {
         await sender.Send(new CancelOrderCommand(id, request.Reason), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Records the delivery (made without the driver's app, or on the driver's behalf), optionally with the money
+    /// received at the door. On a run in progress it closes the order's stop.
+    /// </summary>
+    [HttpPost("{id:guid}/deliver")]
+    public async Task<IActionResult> MarkDelivered(Guid id, MarkOrderDeliveredRequest request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new MarkOrderDeliveredCommand(id, request), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Moves the expected delivery date (the customer's cancellation deadline follows it).</summary>
+    [HttpPut("{id:guid}/schedule")]
+    public async Task<IActionResult> Reschedule(Guid id, RescheduleOrderRequest request, CancellationToken cancellationToken)
+    {
+        await sender.Send(new RescheduleOrderCommand(id, request.ScheduledDate), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Takes the order off the run planned for it (a run left empty is cancelled).</summary>
+    [HttpPost("{id:guid}/remove-from-run")]
+    public async Task<IActionResult> RemoveFromRun(Guid id, CancellationToken cancellationToken)
+    {
+        await sender.Send(new RemoveOrderFromRunCommand(id), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Corrects the delivery address or its pin; the order may move to another route.</summary>
+    [HttpPut("{id:guid}/address")]
+    public async Task<IActionResult> UpdateAddress(Guid id, AddressDto address, CancellationToken cancellationToken)
+    {
+        await sender.Send(new UpdateOrderAddressCommand(id, address), cancellationToken);
         return NoContent();
     }
 
@@ -102,6 +140,11 @@ public sealed class MeController(ISender sender) : ApiControllerBase
         await sender.Send(new CancelMyOrderCommand(id), cancellationToken);
         return NoContent();
     }
+
+    /// <summary>The loyalty programs running today, with the customer's current points.</summary>
+    [HttpGet("loyalty")]
+    public Task<IReadOnlyList<MyLoyaltyProgramDto>> Loyalty(CancellationToken cancellationToken) =>
+        sender.Send(new GetMyLoyaltyQuery(), cancellationToken);
 }
 
 /// <summary>Public order tracking by the unguessable code in the tracking link.</summary>

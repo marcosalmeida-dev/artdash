@@ -1,4 +1,4 @@
-using ArtDash.Shared.Contracts.Common;
+﻿using ArtDash.Shared.Contracts.Common;
 using ArtDash.Shared.Contracts.Payments;
 using ArtDash.Shared.Enums;
 
@@ -8,6 +8,9 @@ public sealed class OrderItemRequest
 {
     public Guid ProductId { get; set; }
     public decimal Quantity { get; set; } = 1;
+
+    /// <summary>Retroactive back-office orders only: the price charged at the time (the catalog price otherwise).</summary>
+    public decimal? UnitPrice { get; set; }
 }
 
 /// <summary>
@@ -26,11 +29,74 @@ public sealed class PlaceOrderRequest
 
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// Expected delivery date (store calendar). Required on the storefront, among the store's delivery days; the back
+    /// office may pick any date from today on and defaults to the first available one.
+    /// </summary>
+    public DateOnly? ScheduledDate { get; set; }
+
     /// <summary>Back office only: replaces the tenant's delivery fee.</summary>
     public decimal? DeliveryFeeOverride { get; set; }
 
     /// <summary>Back office only.</summary>
     public decimal? Discount { get; set; }
+
+    /// <summary>Back office only: the order was already delivered in the past (recorded afterwards).</summary>
+    public RetroactiveOrderRequest? Retroactive { get; set; }
+}
+
+/// <summary>
+/// An order delivered before it was entered in the system. It is recorded as delivered on that date (reports and
+/// loyalty points count it there), paid or still open.
+/// </summary>
+public sealed class RetroactiveOrderRequest
+{
+    /// <summary>When it was delivered: the store's wall-clock time (never in the future).</summary>
+    public DateTime DeliveredAt { get; set; }
+
+    public string? RecipientName { get; set; }
+
+    /// <summary>The vehicle that delivered it, for the vehicle reports (optional).</summary>
+    public Guid? VehicleId { get; set; }
+
+    /// <summary>Invoiced and still open: due date (defaults to the delivery date plus the customer's term).</summary>
+    public DateOnly? DueDate { get; set; }
+
+    /// <summary>Money already received for it. Leave empty when the order is still open.</summary>
+    public RetroactivePaymentRequest? Payment { get; set; }
+}
+
+public sealed class RetroactivePaymentRequest
+{
+    public PaymentMethod Method { get; set; } = PaymentMethod.Pix;
+
+    /// <summary>Defaults to the order total.</summary>
+    public decimal? Amount { get; set; }
+
+    /// <summary>Store wall-clock time; defaults to the delivery time.</summary>
+    public DateTime? PaidAt { get; set; }
+
+    public string? Reference { get; set; }
+}
+
+/// <summary>Staff records a delivery made outside the driver's app (or on the driver's behalf).</summary>
+public sealed class MarkOrderDeliveredRequest
+{
+    /// <summary>Store wall-clock time; defaults to now. Never in the future nor before the order was placed.</summary>
+    public DateTime? DeliveredAt { get; set; }
+
+    public string? RecipientName { get; set; }
+    public string? Notes { get; set; }
+
+    /// <summary>Money received at the door, if any (capped at the outstanding amount).</summary>
+    public decimal? CollectedAmount { get; set; }
+
+    public PaymentMethod? CollectedMethod { get; set; }
+}
+
+public sealed class RescheduleOrderRequest
+{
+    public DateOnly ScheduledDate { get; set; }
 }
 
 public sealed record PlaceOrderResultDto(Guid OrderId, string Number, string TrackingCode, bool RequiresOnlinePayment);
@@ -51,8 +117,11 @@ public sealed record OrderListItemDto
     public string? District { get; init; }
     public string? City { get; init; }
     public DateTime PlacedAt { get; init; }
+    public DateOnly? ScheduledDate { get; init; }
+    public DateTime? DeliveredAt { get; init; }
     public DateOnly? DueDate { get; init; }
     public Guid? DeliveryId { get; init; }
+    public bool IsRetroactive { get; init; }
 }
 
 public sealed record OrderDto
@@ -78,6 +147,10 @@ public sealed record OrderDto
     public AddressDto DeliveryAddress { get; init; } = new();
     public string? Notes { get; init; }
     public DateTime PlacedAt { get; init; }
+
+    /// <summary>Expected delivery date (store calendar). Empty on orders placed before the setting existed.</summary>
+    public DateOnly? ScheduledDate { get; init; }
+
     public DateTime? ConfirmedAt { get; init; }
     public DateTime? DeliveredAt { get; init; }
     public DateTime? CancelledAt { get; init; }
@@ -85,8 +158,29 @@ public sealed record OrderDto
     public DateOnly? DueDate { get; init; }
     public DateTime? PaidAt { get; init; }
     public bool IsOverdue { get; init; }
+
+    /// <summary>Entered after it was delivered (not through the order flow).</summary>
+    public bool IsRetroactive { get; init; }
+
+    /// <summary>Whether the customer can still cancel it themselves, and until when (UTC; null: no deadline applies).</summary>
+    public bool CustomerCanCancel { get; init; }
+
+    public DateTime? CustomerCancelDeadline { get; init; }
     public Guid? DeliveryId { get; init; }
     public string? DeliveryNumber { get; init; }
+
+    /// <summary>The vehicle whose route the order is on (the run's vehicle once it is on a run).</summary>
+    public Guid? VehicleId { get; init; }
+
+    public string? VehiclePlate { get; init; }
+    public string? VehicleName { get; init; }
+    public VehicleType? VehicleType { get; init; }
+    public bool VehicleAssignedManually { get; init; }
+
+    /// <summary>Last position of the vehicle while the order is out for delivery (origin for directions).</summary>
+    public double? VehicleLatitude { get; init; }
+
+    public double? VehicleLongitude { get; init; }
     public IReadOnlyList<OrderItemDto> Items { get; init; } = [];
     public IReadOnlyList<OrderStatusHistoryDto> History { get; init; } = [];
     public IReadOnlyList<OrderPaymentDto> Payments { get; init; } = [];
@@ -180,7 +274,12 @@ public sealed record ReceivableDto
     public decimal AmountPaid { get; init; }
     public decimal Outstanding { get; init; }
     public DateTime PlacedAt { get; init; }
+    public PaymentTiming PaymentTiming { get; init; }
+    public DateTime? DeliveredAt { get; init; }
+
+    /// <summary>Invoiced orders only; delivered orders paid at the door have none.</summary>
     public DateOnly? DueDate { get; init; }
+
     public PaymentStatus PaymentStatus { get; init; }
     public bool IsOverdue { get; init; }
     public int DaysOverdue { get; init; }
@@ -201,7 +300,15 @@ public sealed record DeliverableOrderDto
     public decimal? TotalWeightKg { get; init; }
     public string? District { get; init; }
     public string? City { get; init; }
+    public string? AddressLine { get; init; }
     public double? Latitude { get; init; }
     public double? Longitude { get; init; }
+    public LocationAccuracy? Accuracy { get; init; }
     public DateTime PlacedAt { get; init; }
+    public DateOnly? ScheduledDate { get; init; }
+
+    /// <summary>The vehicle whose route the order is on.</summary>
+    public Guid? VehicleId { get; init; }
+
+    public bool VehicleAssignedManually { get; init; }
 }

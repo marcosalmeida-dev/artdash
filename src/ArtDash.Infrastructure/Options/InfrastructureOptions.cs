@@ -1,4 +1,4 @@
-namespace ArtDash.Infrastructure.Options;
+﻿namespace ArtDash.Infrastructure.Options;
 
 /// <summary>"Jwt" section.</summary>
 public sealed class JwtOptions
@@ -53,6 +53,64 @@ public sealed class AppOptions
     /// (e.g. https://app.artdash.com.br). Empty means "use the address of the current request".
     /// </summary>
     public string? PublicBaseUrl { get; set; }
+}
+
+/// <summary>"Tracker" section: vehicle tracker integration (BMS Rastreamento). Credentials are per tenant, in the database.</summary>
+public sealed class TrackerOptions
+{
+    public const string SectionName = "Tracker";
+
+    /// <summary>
+    /// Runs the polling worker. The provider's online queue is consumed per credential, so when the app is
+    /// scaled out keep it on in exactly one instance.
+    /// </summary>
+    public bool WorkerEnabled { get; set; } = true;
+
+    public string BmsBaseUrl { get; set; } = "https://apiv1.1gps.com.br/";
+
+    /// <summary>The provider documents up to 3 minutes for some services.</summary>
+    public int RequestTimeoutSeconds { get; set; } = 90;
+
+    /// <summary>Unit of the history timestamps (headers dataInicial/dataFinal): "milliseconds" or "seconds".</summary>
+    public string HistoryTimestampUnit { get; set; } = "milliseconds";
+
+    /// <summary>Time zone of dates the provider sends without an offset ("dd/MM/yyyy HH:mm:ss").</summary>
+    public string ProviderTimeZoneId { get; set; } = "America/Sao_Paulo";
+
+    public bool HistoryInSeconds => string.Equals(HistoryTimestampUnit, "seconds", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// "Geocoding" section: map positions of addresses (OpenStreetMap Nominatim). The public server allows one
+/// request per second and asks for an identifying User-Agent; point <see cref="NominatimBaseUrl"/> to your own
+/// Nominatim (or a paid compatible service) for heavier use.
+/// </summary>
+public sealed class GeocodingOptions
+{
+    public const string SectionName = "Geocoding";
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Background worker that fills in the positions still missing (orders, customers, the store).</summary>
+    public bool WorkerEnabled { get; set; } = true;
+
+    public string NominatimBaseUrl { get; set; } = "https://nominatim.openstreetmap.org/";
+
+    /// <summary>Identifies the application to the provider (required by the public Nominatim's usage policy).</summary>
+    public string UserAgent { get; set; } = "ArtDash/1.0 (gestao de entregas)";
+
+    /// <summary>Optional contact the provider can use about heavy use (sent as the "email" parameter).</summary>
+    public string? ContactEmail { get; set; }
+
+    /// <summary>Minimum interval between two requests of the whole application (1 s on the public server).</summary>
+    public int MinIntervalMilliseconds { get; set; } = 1100;
+
+    public int RequestTimeoutSeconds { get; set; } = 15;
+
+    public int WorkerIntervalSeconds { get; set; } = 60;
+
+    /// <summary>Provider calls per tenant in each worker round.</summary>
+    public int LookupsPerTenantRound { get; set; } = 20;
 }
 
 /// <summary>"Seed" section: tenants and admin users created on startup when missing.</summary>

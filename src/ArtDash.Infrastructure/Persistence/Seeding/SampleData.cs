@@ -1,4 +1,4 @@
-using ArtDash.Application.Common.Extensions;
+﻿using ArtDash.Application.Common.Extensions;
 using Microsoft.AspNetCore.Identity;
 
 namespace ArtDash.Infrastructure.Persistence.Seeding;
@@ -18,7 +18,8 @@ internal static class SampleData
     {
         ConfigureStore(tenant);
         var catalog = AddCatalog(db);
-        var (van, truck) = AddFleet(db);
+        AddLoyaltyPrograms(db, tenant, catalog);
+        var fleet = AddFleet(db);
 
         var market = NewCustomer(CustomerType.Company, "Mercadinho Bom Preço Ltda", "Mercadinho Bom Preço", "11988887777",
             NewAddress("04538133", "Avenida Brigadeiro Faria Lima", "3477", "Itaim Bibi", -23.5868, -46.6812),
@@ -28,6 +29,9 @@ internal static class SampleData
             $"financeiro@paoquente.{tenant.Slug}.local", document: "98765432000198", invoicing: true, termDays: 21, creditLimit: 3000m);
         var bruno = NewCustomer(CustomerType.Individual, "Bruno Lima", null, "11955554444",
             NewAddress("04077000", "Alameda dos Maracatins", "780", "Moema", -23.6009, -46.6627), email: null);
+        market.StateRegistration = "110042490114"; // a valid IE of SP
+        bakery.StateRegistration = Shared.Documents.StateRegistration.Exempt;
+        bakery.MinimumOrderAmount = 150m; // its own minimum, above the store's
         db.Customers.AddRange(market, bakery, bruno);
 
         await db.SaveChangesAsync(cancellationToken);
@@ -48,6 +52,9 @@ internal static class SampleData
                 LicenseExpiresOn = DateOnly.FromDateTime(DateTime.Today.AddYears(3))
             };
             db.Drivers.Add(driver);
+
+            // Carlos drives the van, the vehicle of the run on the road.
+            fleet.Van.AssignDriver(driver);
         }
 
         Customer? ana = null;
@@ -68,7 +75,7 @@ internal static class SampleData
         }
 
         var customers = new SampleCustomers(ana, bruno, market, bakery);
-        var seeder = new OrderSeeder(services.GetRequiredService<ISequenceGenerator>(), db, tenant, driver, van, truck, cancellationToken);
+        var seeder = new OrderSeeder(services.GetRequiredService<ISequenceGenerator>(), db, tenant, driver, fleet, cancellationToken);
         await seeder.SeedAsync(catalog, customers);
     }
 
@@ -85,6 +92,27 @@ internal static class SampleData
         tenant.Payments.PayOnDeliveryEnabled = true;
         tenant.Payments.InvoicingEnabled = true;
         tenant.Payments.DefaultPaymentTermDays = 28;
+    }
+
+    /// <summary>
+    /// A spending club running since before the oldest sample order (so the customers already have points) and a
+    /// coffee promotion for this month, one of each rule.
+    /// </summary>
+    private static void AddLoyaltyPrograms(ApplicationDbContext db, Tenant tenant, SampleCatalog catalog)
+    {
+        var today = DateOnly.FromDateTime(TenantClock.LocalToday(DateTime.UtcNow, TenantClock.Resolve(tenant.Store.TimeZoneId)));
+
+        db.LoyaltyPrograms.AddRange(
+            LoyaltyProgram.Create(
+                "Clube de pontos", "Junte 100 pontos e troque por um fardo de água: é só pedir na próxima entrega.",
+                LoyaltyRuleType.Spending, step: 10m, pointsPerStep: 1, productIds: null,
+                startsOn: today.AddDays(-45), endsOn: null, isActive: true,
+                rewardPoints: 100, rewardDescription: "Um fardo de água mineral 500 ml grátis"),
+            LoyaltyProgram.Create(
+                "Café premiado", "A cada 4 pacotes de café você ganha 10 pontos.",
+                LoyaltyRuleType.ProductQuantity, step: 4m, pointsPerStep: 10, productIds: [catalog.Coffee.Id],
+                startsOn: today.AddDays(-30), endsOn: today.AddDays(15), isActive: true,
+                rewardPoints: 30, rewardDescription: "Um pacote de café 500 g grátis"));
     }
 
     private static SampleCatalog AddCatalog(ApplicationDbContext db)
@@ -112,13 +140,37 @@ internal static class SampleData
         return catalog;
     }
 
-    private static (Vehicle Van, Vehicle Truck) AddFleet(ApplicationDbContext db)
+    /// <summary>
+    /// Each route vehicle with its coverage: the van serves the west (Pinheiros, Vila Madalena) by an area drawn
+    /// on the map, the truck the south (Itaim, Moema), the motorcycle the centre by district names and a CEP
+    /// range; a spare truck has no route of its own and takes over on a breakdown.
+    /// </summary>
+    private static SampleFleet AddFleet(ApplicationDbContext db)
     {
-        var van = new Vehicle { Plate = "ABC1D23", Type = VehicleType.Van, Model = "Fiat Ducato", CapacityKg = 1500m };
-        var truck = new Vehicle { Plate = "XYZ9K87", Type = VehicleType.Truck, Model = "VW Delivery 9.170", CapacityKg = 5000m };
-        var motorcycle = new Vehicle { Plate = "MOT0A12", Type = VehicleType.Motorcycle, Model = "Honda CG 160 Cargo", CapacityKg = 30m };
-        db.Vehicles.AddRange(van, truck, motorcycle);
-        return (van, truck);
+        var van = new Vehicle { Plate = "ABC1D23", Type = VehicleType.Van, Name = "Rota Oeste", Model = "Fiat Ducato", CapacityKg = 1500m, Color = "#2F6FED" };
+        van.SetCoverage(
+            [new(-23.5350, -46.7000), new(-23.5450, -46.6720), new(-23.5720, -46.6680), new(-23.5780, -46.6900), new(-23.5660, -46.7180), new(-23.5450, -46.7180)],
+            ["Pinheiros", "Vila Madalena"],
+            []);
+
+        var truck = new Vehicle { Plate = "XYZ9K87", Type = VehicleType.Truck, Name = "Rota Sul", Model = "VW Delivery 9.170", CapacityKg = 5000m, Color = "#E8590C" };
+        truck.SetCoverage(
+            [new(-23.5780, -46.6920), new(-23.5800, -46.6600), new(-23.5980, -46.6480), new(-23.6180, -46.6520), new(-23.6200, -46.6800), new(-23.6000, -46.6980)],
+            ["Itaim Bibi", "Moema", "Vila Olímpia"],
+            ["04500-000 a 04599-999"]);
+
+        var motorcycle = new Vehicle { Plate = "MOT0A12", Type = VehicleType.Motorcycle, Name = "Centro", Model = "Honda CG 160 Cargo", CapacityKg = 30m, Color = "#2B8A3E" };
+        motorcycle.SetCoverage([], ["Bela Vista", "Consolação", "República", "Sé"], ["010"]);
+
+        var spare = new Vehicle { Plate = "RES4E56", Type = VehicleType.Truck, Name = "Reserva", Model = "Mercedes Accelo 815", CapacityKg = 4000m, IsReserve = true, Color = "#7048E8" };
+
+        db.Vehicles.AddRange(van, truck, motorcycle, spare);
+        return new SampleFleet(van, truck, motorcycle, spare);
+    }
+
+    private sealed record SampleFleet(Vehicle Van, Vehicle Truck, Vehicle Motorcycle, Vehicle Spare)
+    {
+        public IEnumerable<Vehicle> Routes => [Van, Truck, Motorcycle];
     }
 
     private static Address NewAddress(string zip, string street, string number, string district, double latitude, double longitude, string? complement = null) => new()
@@ -131,7 +183,8 @@ internal static class SampleData
         City = "São Paulo",
         State = "SP",
         Latitude = latitude,
-        Longitude = longitude
+        Longitude = longitude,
+        Accuracy = LocationAccuracy.Exact
     };
 
     private static Customer NewCustomer(CustomerType type, string name, string? tradeName, string? phone, Address address, string? email,
@@ -211,10 +264,12 @@ internal static class SampleData
         ApplicationDbContext db,
         Tenant tenant,
         Driver driver,
-        Vehicle van,
-        Vehicle truck,
+        SampleFleet fleet,
         CancellationToken cancellationToken)
     {
+        private readonly Vehicle van = fleet.Van;
+        private readonly Vehicle truck = fleet.Truck;
+
         private const string Staff = "Equipe (dados de exemplo)";
         private const string Gateway = "Mercado Pago (exemplo)";
 
@@ -346,6 +401,17 @@ internal static class SampleData
 
             order.SetDeliveryFee(tenant.Store.DeliveryFeeFor(order.Subtotal));
 
+            // Today's queue goes out today; older orders were booked for the next delivery day, as the checkout does.
+            var placedOn = DateOnly.FromDateTime(TenantClock.ToLocal(placedAt, _zone));
+            var today = DateOnly.FromDateTime(TenantClock.LocalToday(_now, _zone));
+            order.ScheduleFor(placedOn == today ? today : tenant.Store.Schedule().FirstAvailable(placedOn));
+
+            // On the nearest route, as the order form does (the queue of each vehicle on the planning screen).
+            var best = RouteAllocator.Best(
+                RouteTarget.From(order.DeliveryAddress),
+                fleet.Routes.Select(v => RouteCandidate.From(v, [], 0)));
+            order.TryAutoAssignVehicle(best?.VehicleId);
+
             if (timing == PaymentTiming.Invoiced)
             {
                 var term = customer.PaymentTermDays > 0 ? customer.PaymentTermDays : tenant.Payments.DefaultPaymentTermDays;
@@ -420,7 +486,7 @@ internal static class SampleData
 
             foreach (var order in orders)
             {
-                order.AssignToDelivery(delivery.Id);
+                order.AssignToDelivery(delivery.Id, vehicle.Id);
             }
 
             db.Deliveries.Add(delivery);

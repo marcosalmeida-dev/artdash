@@ -1,4 +1,6 @@
 using ArtDash.Shared.Contracts.Common;
+using ArtDash.Shared.Enums;
+using ArtDash.Shared.Scheduling;
 
 namespace ArtDash.Shared.Contracts.Settings;
 
@@ -15,6 +17,10 @@ public sealed record StoreInfoDto
     public decimal DeliveryFee { get; init; }
     public decimal? FreeDeliveryThreshold { get; init; }
     public decimal? MinimumOrderAmount { get; init; }
+
+    /// <summary>Delivery days, lead time and the customer's cancellation deadline (checkout offers its dates).</summary>
+    public DeliverySchedule Schedule { get; init; } = new();
+
     public PaymentOptionsDto Payments { get; init; } = new();
 }
 
@@ -45,6 +51,13 @@ public sealed class StoreSettingsDto
     public decimal DeliveryFee { get; set; }
     public decimal? FreeDeliveryThreshold { get; set; }
     public decimal? MinimumOrderAmount { get; set; }
+
+    // Delivery calendar and the customer's cancellation deadline (see DeliverySchedule).
+    public DeliveryWeekdays DeliveryDays { get; set; } = DeliveryWeekdays.MondayToSaturday;
+    public int DeliveryLeadDays { get; set; } = 1;
+    public bool CustomerCanCancel { get; set; } = true;
+    public int CancelDaysBefore { get; set; } = 1;
+    public TimeOnly CancelUntil { get; set; } = new(23, 59);
 }
 
 /// <summary>

@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
+﻿using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace ArtDash.Infrastructure.Persistence.Configurations;
 
@@ -61,6 +61,18 @@ internal sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
             p.Ignore(x => x.IsOnlinePaymentConfigured);
         });
         builder.Navigation(t => t.Payments).IsRequired();
+
+        builder.OwnsOne(t => t.Tracker, r =>
+        {
+            r.Property(x => x.Username).HasMaxLength(150);
+            r.Property(x => x.PasswordProtected).HasMaxLength(2000);
+            r.Property(x => x.AppId).HasMaxLength(100);
+            r.Ignore(x => x.IsConfigured);
+        });
+        builder.Navigation(t => t.Tracker).IsRequired();
+
+        builder.OwnsOne(t => t.Routing);
+        builder.Navigation(t => t.Routing).IsRequired();
 
         builder.OwnsOne(t => t.Address, a => AddressMapping.Configure(a));
         builder.Navigation(t => t.Address).IsRequired();

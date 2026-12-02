@@ -28,6 +28,8 @@ public interface IApplicationDbContext
     DbSet<DeliveryStop> DeliveryStops { get; }
     DbSet<VehiclePosition> VehiclePositions { get; }
     DbSet<PaymentTransaction> PaymentTransactions { get; }
+    DbSet<LoyaltyProgram> LoyaltyPrograms { get; }
+    DbSet<LoyaltyAdjustment> LoyaltyAdjustments { get; }
 
     DatabaseFacade Database { get; }
 

@@ -12,7 +12,7 @@
     </MudNavGroup>
 
     <MudNavGroup Title="@L["Nav.Deliveries"]" Icon="@Icons.Material.Rounded.LocalShipping" Expanded="true">
-        <MudNavLink Href="/admin/rastreamento" Icon="@Icons.Material.Rounded.Map">@L["Nav.LiveMap"]</MudNavLink>
+        <MudNavLink Href="/admin/rastreamento" Icon="@Icons.Material.Rounded.SatelliteAlt">@L["Nav.LiveMap"]</MudNavLink>
         <MudNavLink Href="/admin/entregas" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Route">@L["Nav.DeliveryRuns"]</MudNavLink>
         <MudNavLink Href="/admin/entregas/nova" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.AddRoad">@L["Nav.PlanDelivery"]</MudNavLink>
     </MudNavGroup>
@@ -23,6 +23,10 @@
         <MudNavLink Href="/admin/clientes" Icon="@Icons.Material.Rounded.Groups">@L["Nav.Customers"]</MudNavLink>
         <MudNavLink Href="/admin/veiculos" Icon="@Icons.Material.Rounded.DirectionsCar">@L["Nav.Vehicles"]</MudNavLink>
         <MudNavLink Href="/admin/motoristas" Icon="@Icons.Material.Rounded.Badge">@L["Nav.Drivers"]</MudNavLink>
+        @if (User.IsAdmin())
+        {
+            <MudNavLink Href="/admin/fidelidade" Icon="@Icons.Material.Rounded.Loyalty">@L["Nav.Loyalty"]</MudNavLink>
+        }
     </MudNavGroup>
 
     @if (User.IsAdmin())
@@ -31,6 +35,7 @@
             <MudNavLink Href="/admin/usuarios" Icon="@Icons.Material.Rounded.ManageAccounts">@L["Nav.Users"]</MudNavLink>
             <MudNavLink Href="/admin/configuracoes/loja" Icon="@Icons.Material.Rounded.Store">@L["Nav.StoreSettings"]</MudNavLink>
             <MudNavLink Href="/admin/configuracoes/pagamentos" Icon="@Icons.Material.Rounded.Payments">@L["Nav.PaymentSettings"]</MudNavLink>
+            <MudNavLink Href="/admin/configuracoes/rastreador" Icon="@Icons.Material.Rounded.SatelliteAlt">@L["Nav.TrackerSettings"]</MudNavLink>
             <MudNavLink Href="/admin/configuracoes/marca" Icon="@Icons.Material.Rounded.Palette">@L["Nav.Branding"]</MudNavLink>
         </MudNavGroup>
     }
